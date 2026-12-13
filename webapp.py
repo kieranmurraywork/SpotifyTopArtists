@@ -2,14 +2,15 @@ import os
 import secrets
 
 from nicegui import app, run, ui
-from spotipy import SpotifyException
 
+import results
 import SpotifyStreamingHistory
-from SpotifyStreamingHistory import available_years, topAlbum, topArtists, topSongs
 from charts import streams_chart
 from export import results_to_csv
-from main import average_image, cover_to_rgb, create_playlist, download_covers
+from main import average_image, cover_to_rgb, download_covers
+from results import LOOKUP_ERRORS
 from spotify_lookup import artist_details, track_details, uri_to_link
+from SpotifyStreamingHistory import available_years
 
 # Years offered in the dropdown, taken from the history files (includes the latest year)
 YEARS = available_years()
@@ -20,43 +21,8 @@ ARTISTS = SpotifyStreamingHistory.load_history()["artist"].value_counts().index.
 # the app at once don't overwrite each other's results.
 # Spotify API Client initilisation
 sp = SpotifyStreamingHistory.create_spotify_client()
-# What a Spotify/network call can raise: API errors, and connection or download
-# problems (requests and urllib errors are OSErrors).
-LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
 # Largest top-N list the form allows
 MAX_RANGE = 100
-
-
-def build_results(type_, year, range_, playlist, ignore=(), only_artist=None):
-    """Read the streams and work out the top list. Slow (Spotify calls, image downloads),
-    so the web app runs it with run.io_bound to keep the page responsive.
-    Returns (result_data, result_type, playlist_info). playlist_info is None when no
-    playlist was asked for, else {"url": link} or {"error": message}.
-    ignore: artist names to leave out of the results.
-    only_artist: top songs/albums of just this artist (not used for the artists list)."""
-    if type_ == "Artists":
-        only_artist = None  # a top-artists list of one artist isn't useful
-    _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(
-        year, ignore=ignore, only_artist=only_artist)
-    # plot=False: the web app doesn't show the matplotlib charts, so don't draw them
-    match type_:
-        case "Artists":
-            return topArtists(artists, range_, plot=False), "artists", None
-        case "Songs":
-            # covers are only downloaded when they're needed for the playlist image
-            result_data, outputImage = topSongs(song_pairs, range_, year, sp,
-                                                make_cover=playlist, plot=False)
-            playlist_info = None
-            if playlist:
-                songuri = [uri for ((song, artist, uri), count) in result_data if uri]
-                try:
-                    playlist_info = {"url": create_playlist(sp, songuri, outputImage, range_, year)}
-                except LOOKUP_ERRORS as error:  # still show the results if the playlist fails
-                    playlist_info = {"error": str(error)}
-            return result_data, "songs", playlist_info
-        case "Albums":
-            return topAlbum(albums, range_, sp, plot=False), "albums", None
-    raise ValueError(f"Unknown data type: {type_}")
 
 
 # Serve assets/ (logo, style.css) and load the stylesheet on every page
@@ -150,7 +116,7 @@ def home_page(start: bool = False):
         try:
             # runs in a worker thread, so other tabs and this page keep working meanwhile
             result_data, result_type, playlist_info = await run.io_bound(
-                build_results, type_, year, range_, playlist, ignore, only_artist)
+                results.build_results, sp, type_, year, range_, playlist, ignore, only_artist)
         except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
             ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
             return

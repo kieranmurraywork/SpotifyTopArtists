@@ -18,3 +18,4 @@ image.gif
 movie.mp4
 **Top Song**
 recent_plays.parquet
+launchd/recent_plays.log

@@ -80,7 +80,49 @@ def update_recent_plays(sp, path=RECENT_FILE):
     return len(new)
 
 
+def saved_login_client():
+    """A Spotify client from the saved login (.cache), or None if there is no valid one.
+
+    Never opens a browser or asks for input, so it is safe to run unattended (launchd)."""
+    from dotenv import load_dotenv
+    from spotipy import Spotify
+    from spotipy.oauth2 import SpotifyOAuth
+
+    from main import SCOPE
+
+    load_dotenv(dotenv_path=".env")
+    auth = SpotifyOAuth(client_id=os.getenv("SPOTIFY_CLIENT_ID"),
+                        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
+                        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
+                        scope=SCOPE, cache_path=".cache", open_browser=False)
+    if auth.validate_token(auth.cache_handler.get_cached_token()) is None:
+        return None  # no login yet, or it lacks the recently-played scope
+    return Spotify(auth_manager=auth)
+
+
+def log(message):
+    print(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {message}", flush=True)
+
+
+def run_scheduled(get_client=saved_login_client, path=RECENT_FILE):
+    """One unattended import (what the hourly job runs). Returns the exit code."""
+    try:
+        client = get_client()
+        if client is None:
+            log("Spotify login needed: run `uv run python recent_plays.py` in a terminal once.")
+            return 1
+        log(f"Added {update_recent_plays(client, path)} new plays.")
+    except Exception as error:  # noqa: BLE001 - keep the job alive and leave the reason in the log
+        log(f"Import failed: {type(error).__name__}: {error}")
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
+    import sys
+
+    if "--scheduled" in sys.argv:  # from launchd: never prompt for a login
+        sys.exit(run_scheduled())
     from main import create_spotify_client
 
     print(f"Added {update_recent_plays(create_spotify_client())} new plays.")

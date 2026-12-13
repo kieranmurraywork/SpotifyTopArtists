@@ -97,3 +97,21 @@ def test_load_history_sees_new_plays_and_years(merged, monkeypatch):
     update_recent_plays(fake_sp(play("2026-12-13T10:00:00Z")), merged)
     assert len(_load(monkeypatch)) == 3
     assert 2026 in history_module.available_years()
+
+
+def test_scheduled_run_without_login_does_not_prompt(tmp_path, capsys):
+    assert recent_plays.run_scheduled(lambda: None, str(tmp_path / "r.parquet")) == 1
+    assert "login needed" in capsys.readouterr().out
+
+
+def test_scheduled_run_logs_count(tmp_path, capsys):
+    sp = fake_sp(play("2026-12-13T10:00:00Z"))
+    assert recent_plays.run_scheduled(lambda: sp, str(tmp_path / "r.parquet")) == 0
+    assert "Added 1 new plays." in capsys.readouterr().out
+
+
+def test_scheduled_run_logs_errors(tmp_path, capsys):
+    sp = MagicMock()
+    sp.current_user_recently_played.side_effect = OSError("offline")
+    assert recent_plays.run_scheduled(lambda: sp, str(tmp_path / "r.parquet")) == 1
+    assert "Import failed: OSError: offline" in capsys.readouterr().out

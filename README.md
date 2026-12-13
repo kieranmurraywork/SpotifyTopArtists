@@ -49,3 +49,19 @@ Recent plays (between exports)
 The Spotify API can return your last 50 plays, so plays since your last export can show up in the app without requesting a new one. This needs the `user-read-recently-played` scope, so the first run opens Spotify's login page once (re-login).
 
 Run `uv run python recent_plays.py` (ideally every hour or so, since only the last 50 plays are available and older ones can't be fetched later). New plays are saved to `recent_plays.parquet` (gitignored) and merged with the export; plays already in the export are ignored. Recent plays have no duration, so they count as streams but add nothing to the listening hours.
+
+Hourly import (macOS)
+-
+`launchd/com.spotifytopartists.recentplays.plist` runs `recent_plays.py --scheduled` every hour (and once when installed). `--scheduled` never opens a browser or asks for input: if the saved Spotify login is missing or too old, it writes "Spotify login needed" to the log and stops, so run `uv run python recent_plays.py` in a terminal once first. The plist uses this folder's absolute path; edit the paths in it if you move the project.
+
+Install:
+
+    cp launchd/com.spotifytopartists.recentplays.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.spotifytopartists.recentplays.plist
+
+Check it ran: `tail launchd/recent_plays.log` (one timestamped line per run).
+
+Remove:
+
+    launchctl bootout gui/$(id -u)/com.spotifytopartists.recentplays
+    rm ~/Library/LaunchAgents/com.spotifytopartists.recentplays.plist

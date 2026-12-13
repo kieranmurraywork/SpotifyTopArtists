@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Runs recent_plays.py every hour. Install/remove steps: README.md, "Hourly import". -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.spotifytopartists.recentplays</string>
+    <key>WorkingDirectory</key>
+    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/.venv/bin/python</string>
+        <string>recent_plays.py</string>
+        <string>--scheduled</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/launchd/recent_plays.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/launchd/recent_plays.log</string>
+</dict>
+</plist>

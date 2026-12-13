@@ -250,6 +250,29 @@ def firstTimePlayed(streams, song, artist):
     return None
 
 
+def first_plays(query, limit=10):
+    """Search the whole history for songs whose title or artist contains query
+    (case-insensitive). Returns [(song, artist, first played datetime, plays)],
+    most played first, at most `limit` of them; [] for a blank query or no match.
+    """
+    query = query.strip().casefold()
+    if not query:
+        return []
+    history = load_history()
+    mask = (history["song"].str.casefold().str.contains(query, regex=False)
+            | history["artist"].str.casefold().str.contains(query, regex=False))
+    matches = history[mask]
+    if matches.empty:
+        return []
+    # timestamps are ISO 8601 text, so the smallest is the earliest
+    grouped = (matches.groupby(["song", "artist"], sort=False)["ts"]
+               .agg(first="min", plays="count")
+               .sort_values("plays", ascending=False, kind="stable")
+               .head(limit))
+    return [(song, artist, parse(first), int(plays))
+            for (song, artist), first, plays in grouped.itertuples(name=None)]
+
+
 def main():
     years = available_years()
     parser = argparse.ArgumentParser(description="See your top songs of a year.")

@@ -1,4 +1,11 @@
-from SpotifyStreamingHistory import readInStreams, topAlbum, topArtists, topSongs
+from SpotifyStreamingHistory import (
+    first_plays,
+    firstTimePlayed,
+    readInStreams,
+    topAlbum,
+    topArtists,
+    topSongs,
+)
 
 
 def test_read_all_years(fake_history):
@@ -61,3 +68,27 @@ def test_only_artist_case_insensitive(fake_history):
 def test_only_artist_with_year_and_no_match(fake_history):
     _, _, artists, _ = readInStreams(2023, only_artist="Artist 2")
     assert artists == []
+
+
+def test_first_time_played(fake_history):
+    streams, _, _, _ = readInStreams("all")
+    date, song, artist = firstTimePlayed(streams, "song a", "ARTIST 1")
+    assert (date.year, date.month, song, artist) == (2023, 5, "Song A", "Artist 1")
+    assert firstTimePlayed(streams, "Nope", "Nobody") is None
+
+
+def test_first_plays_matches_song_or_artist(fake_history):
+    results = first_plays("song")
+    # most played first: Song A (3), Song C (2), then Song B and Song D (1 each)
+    assert [(song, plays) for song, _, _, plays in results] == [
+        ("Song A", 3), ("Song C", 2), ("Song B", 1), ("Song D", 1)]
+    first = results[0][2]
+    assert first.isoformat().startswith("2023-05-01T10:00:00")
+
+    assert [song for song, *_ in first_plays("ARTIST 2")] == ["Song C"]
+
+
+def test_first_plays_limit_and_no_match(fake_history):
+    assert len(first_plays("song", limit=2)) == 2
+    assert first_plays("zzz") == []
+    assert first_plays("   ") == []

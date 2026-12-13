@@ -177,6 +177,8 @@ def home_page(start: bool = False):
             playlistOption = ui.checkbox("Create a Playlist?",value=False).classes("w-64")
 
             read_button = ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
+            ui.button("When did I first play…?", on_click=lambda: ui.navigate.to('/first-played'),
+                      color="#1DB954").props("flat")
 # Results page initialisation
 @ui.page('/results')
 async def results_page():
@@ -281,6 +283,42 @@ async def results_page():
 
     with ui.row().classes("gap-2"):
         ui.button("Download CSV", on_click=download_csv, color="#1DB954")
+        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
+
+
+# "When did I first play this?" search
+@ui.page('/first-played')
+def first_played_page():
+    searches = {"latest": 0}  # ignore answers to searches the user has already typed past
+
+    async def search(event):
+        searches["latest"] += 1
+        this_search = searches["latest"]
+        query = (event.value or "").strip()
+        if not query:
+            results_box.clear()
+            return
+        matches = await run.io_bound(SpotifyStreamingHistory.first_plays, query)
+        if this_search != searches["latest"]:
+            return
+        results_box.clear()
+        with results_box:
+            if not matches:
+                ui.label(f"Never played anything matching “{query}”.").classes("opacity-70")
+            for song, artist, first, plays in matches:
+                with ui.card().classes(CARD_CLASSES.replace("md:w-1/2", "")):
+                    ui.label(song).classes("font-bold text-[#1DB954]")
+                    ui.label(artist).classes("opacity-80")
+                    # export timestamps are UTC
+                    ui.label(f"First played {first:%d %b %Y, %H:%M} UTC · {plays} streams in total"
+                             ).classes("opacity-70")
+
+    with ui.column().classes("items-center w-full gap-4 mt-8"):
+        ui.label("When did I first play…?").classes("text-2xl font-bold")
+        # debounce: search once typing pauses for 300 ms, not on every key
+        ui.input(label="Song or artist", placeholder="e.g. august", on_change=search
+                 ).props("debounce=300 clearable autofocus").classes("w-full md:w-1/2")
+        results_box = ui.column().classes("w-full md:w-1/2 gap-0")
         ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
 
 

@@ -15,8 +15,12 @@ LOOKUP_CACHE_FILE = "spotify_lookup_cache.json"
 TRACKS_PER_REQUEST = 50  # Spotify's limit for GET /tracks
 SEARCH_WORKERS = 8
 
+SEARCH_RESULTS = 5  # artist search looks at this many results for an exact name match
+# Bump when the artist matching rules change, so entries found the old way are looked up again.
+ARTIST_CACHE_VERSION = 2
+
 _lock = threading.Lock()
-_cache = None  # {"tracks": {uri: {...}}, "artists": {name: {...}}}
+_cache = None  # {"tracks": {uri: {...}}, "artists": {name: {...}}, "artists_version": int}
 
 
 def _load_cache():
@@ -28,6 +32,9 @@ def _load_cache():
         except (OSError, ValueError):
             _cache = {}
         _cache.setdefault("tracks", {})
+        if _cache.get("artists_version") != ARTIST_CACHE_VERSION:
+            _cache["artists"] = {}  # made by older matching rules: look them up again
+            _cache["artists_version"] = ARTIST_CACHE_VERSION
         _cache.setdefault("artists", {})
     return _cache
 
@@ -38,7 +45,10 @@ def _save_cache():
     try:
         with open(LOOKUP_CACHE_FILE, encoding="utf-8") as f:
             on_disk = json.load(f)
-        for section in ("tracks", "artists"):
+        sections = ["tracks"]
+        if on_disk.get("artists_version") == ARTIST_CACHE_VERSION:
+            sections.append("artists")  # don't bring back artists matched the old way
+        for section in sections:
             for key, value in on_disk.get(section, {}).items():
                 _cache[section].setdefault(key, value)
     except (OSError, ValueError):
@@ -91,12 +101,17 @@ def uri_to_link(uri):
 
 
 def _search_artist(sp, name):
-    results = sp.search(q=f"artist:{name}", type="artist", limit=1)
-    items = results["artists"]["items"]
+    """Photo and URI for an artist name. Prefers a result whose name matches exactly
+    (ignoring case), so a common name doesn't get some other artist's photo;
+    otherwise falls back to Spotify's top result."""
+    results = sp.search(q=f"artist:{name}", type="artist", limit=SEARCH_RESULTS)
+    items = [item for item in results["artists"]["items"] if item]
     if not items:
         return {"image": None, "uri": None}
-    images = items[0]["images"]
-    return {"image": images[0]["url"] if images else None, "uri": items[0]["uri"]}
+    wanted = name.casefold()
+    best = next((item for item in items if item["name"].casefold() == wanted), items[0])
+    images = best["images"]
+    return {"image": images[0]["url"] if images else None, "uri": best["uri"]}
 
 
 def artist_details(sp, names):

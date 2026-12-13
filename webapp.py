@@ -115,12 +115,15 @@ def home_page():
             ui.notify(f"Choose a data type and year, and a range from 1 to {MAX_RANGE}.", type="warning")
             return
 
+        read_button.props("loading")  # spinner on the button, and it can't be clicked again
         try:
             # runs in a worker thread, so other tabs and this page keep working meanwhile
             result_data, result_type = await run.io_bound(build_results, type_, year, range_, playlist)
         except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
             ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
             return
+        finally:
+            read_button.props(remove="loading")
 
         app.storage.user["result_data"] = result_data
         app.storage.user["result_type"] = result_type
@@ -153,7 +156,7 @@ def home_page():
                                     precision=0).classes("w-64")
             playlistOption = ui.checkbox("Create a Playlist?",value=False).classes("w-64")
 
-            ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
+            read_button = ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
 # Results page initialisation
 @ui.page('/results')
 async def results_page():
@@ -245,16 +248,19 @@ async def results_page():
             if not album_covers:
                 ui.notify("None of these songs have cover art.", type="warning")
                 return
+            collage_button.props("loading")
             try:
                 # downloading the covers is slow, so it runs in a worker thread
                 image = await run.io_bound(get_collage, album_covers)
             except LOOKUP_ERRORS as error:
                 ui.notify(f"Couldn't build the collage: {error}", type="negative", multi_line=True)
                 return
+            finally:
+                collage_button.props(remove="loading")
             collage.set_source(image)
             dialog.open()
 
-        ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
+        collage_button = ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
     # --- ALBUMS MODE ---
     elif RESULT_TYPE == "albums":
         for i, ((album, artist, uri), streams) in enumerate(RESULT_DATA, start=1):

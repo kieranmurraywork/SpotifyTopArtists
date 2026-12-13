@@ -4,6 +4,7 @@ import secrets
 from nicegui import app, run, ui
 
 import results
+import share_image
 import SpotifyStreamingHistory
 from charts import streams_chart
 from export import results_to_csv
@@ -246,6 +247,7 @@ async def results_page():
         ui.echart(options).classes("w-full").style(f"height: {height}px")
 
     links = []  # each entry's Spotify link, for the CSV download
+    cover_urls = []  # each entry's cover/photo URL (or None), for the share image
     # --- ARTISTS MODE ---
     if RESULT_TYPE == "artists":
         ui.label("Top Artists")
@@ -253,6 +255,7 @@ async def results_page():
             for i, (artist, streams) in enumerate(RESULT_DATA, start=1):
                 info = artist_info[artist]
                 links.append(uri_to_link(info["uri"]))
+                cover_urls.append(info["image"])
                 result_card(i, artist, streams, links[-1], image=info["image"], round_image=True)
     # --- SONGS MODE ---
     elif RESULT_TYPE == "songs":
@@ -263,6 +266,7 @@ async def results_page():
             if cover_url:
                 album_covers.append(cover_url)
             links.append(link)
+            cover_urls.append(cover_url)
             result_card(i, song, streams, link, image=cover_url, subtitle=artist)
         collage_button(album_covers, "songs")
     # --- ALBUMS MODE ---
@@ -272,6 +276,7 @@ async def results_page():
             album_link = uri_to_link(get_album_uri_from_track(uri))
             links.append(album_link)
             cover_url = get_album_cover(uri)
+            cover_urls.append(cover_url)
             if cover_url:
                 album_covers.append(cover_url)
             result_card(i, album, streams, album_link, image=cover_url, subtitle=artist)
@@ -281,8 +286,30 @@ async def results_page():
         ui.download.content(results_to_csv(RESULT_TYPE, RESULT_DATA, links),
                             f"top_{len(RESULT_DATA)}_{RESULT_TYPE}_{year}.csv", "text/csv")
 
+    async def download_share_image():
+        year = app.storage.user.get("form", {}).get("year", "")
+        top = RESULT_DATA[:10]
+        if RESULT_TYPE == "artists":
+            rows = [(i, artist, "", streams) for i, (artist, streams) in enumerate(top, start=1)]
+        else:
+            rows = [(i, name, artist, streams) for i, ((name, artist, _), streams) in enumerate(top, start=1)]
+        when = "All Time" if year == "all" else str(year)
+        title = f"My Top {len(top)} {RESULT_TYPE.capitalize()} · {when}"
+        share_button.props("loading")
+        try:
+            # downloading covers and drawing are slow, so they run in a worker thread
+            def build():
+                covers = share_image.fetch_covers(cover_urls[:10])
+                return share_image.build_share_image(title, "My Spotify listening", rows, covers,
+                                                     round_covers=RESULT_TYPE == "artists")
+            data = await run.io_bound(build)
+        finally:
+            share_button.props(remove="loading")
+        ui.download.content(data, f"top_{len(top)}_{RESULT_TYPE}_{year}.png", "image/png")
+
     with ui.row().classes("gap-2"):
         ui.button("Download CSV", on_click=download_csv, color="#1DB954")
+        share_button = ui.button("Share image", on_click=download_share_image, color="#1DB954")
         ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
 
 

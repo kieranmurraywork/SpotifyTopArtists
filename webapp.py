@@ -1,7 +1,8 @@
 import os
 import secrets
 
-from nicegui import app, ui
+from nicegui import app, run, ui
+from spotipy import SpotifyException
 
 import SpotifyStreamingHistory
 from SpotifyStreamingHistory import available_years, topAlbum, topArtists, topSongs
@@ -16,6 +17,33 @@ SpotifyStreamingHistory.load_history()
 # the app at once don't overwrite each other's results.
 # Spotify API Client initilisation
 sp = SpotifyStreamingHistory.create_spotify_client()
+# What a Spotify/network call can raise: API errors, and connection or download
+# problems (requests and urllib errors are OSErrors).
+LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
+
+
+def build_results(type_, year, range_, playlist):
+    """Read the streams and work out the top list. Slow (Spotify calls, image downloads),
+    so the web app runs it with run.io_bound to keep the page responsive.
+    Returns (result_data, result_type)."""
+    _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(year)
+    # plot=False: the web app doesn't show the matplotlib charts, so don't draw them
+    match type_:
+        case "Artists":
+            return topArtists(artists, range_, plot=False), "artists"
+        case "Songs":
+            # covers are only downloaded when they're needed for the playlist image
+            result_data, outputImage = topSongs(song_pairs, range_, year, sp,
+                                                make_cover=playlist, plot=False)
+            if playlist:
+                songuri = [uri for ((song, artist, uri), count) in result_data if uri]
+                create_playlist(sp, songuri, outputImage, range_, year)
+            return result_data, "songs"
+        case "Albums":
+            return topAlbum(albums, range_, sp, plot=False), "albums"
+    raise ValueError(f"Unknown data type: {type_}")
+
+
 # Homepage initialisation and design creation
 @ui.page('/')
 def home_page():
@@ -75,7 +103,7 @@ def home_page():
         welcome.classes(add="opacity-0")
         ui.timer(0.7, lambda: main_ui.classes(remove="hidden opacity-0"), once=True)
     #Stream ingestion code
-    def streamsSetup():
+    async def streamsSetup():
         type_ = dataOption.value
         year = yearOption.value
         playlist = playlistOption.value
@@ -87,25 +115,12 @@ def home_page():
             ui.notify("Choose a data type and year, and enter a range of 1 or more.", type="warning")
             return
 
-        streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(year)
-        # plot=False: the web app doesn't show the matplotlib charts, so don't draw them
-        match type_:
-            case "Artists":
-                result_data = topArtists(artists, range_, plot=False)
-                result_type = "artists"
-
-            case "Songs":
-                # covers are only downloaded when they're needed for the playlist image
-                result_data, outputImage = topSongs(song_pairs, range_, year, sp,
-                                                    make_cover=playlist, plot=False)
-                result_type = "songs"
-                if playlist:
-                    songuri = [uri for ((song, artist, uri), count) in result_data if uri]
-                    create_playlist(sp, songuri, outputImage, range_, year)
-
-            case "Albums":
-                result_data = topAlbum(albums, range_, sp, plot=False)
-                result_type = "albums"
+        try:
+            # runs in a worker thread, so other tabs and this page keep working meanwhile
+            result_data, result_type = await run.io_bound(build_results, type_, year, range_, playlist)
+        except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
+            ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
+            return
 
         app.storage.user["result_data"] = result_data
         app.storage.user["result_type"] = result_type
@@ -139,16 +154,26 @@ def home_page():
             ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
 # Results page initialisation
 @ui.page('/results')
-def results_page():
+async def results_page():
     RESULT_DATA = app.storage.user.get("result_data", [])
     RESULT_TYPE = app.storage.user.get("result_type", "")
 
+    # Send the page first with a spinner, then do the Spotify lookups in a worker thread.
+    loading = ui.spinner(size="lg", color="#1DB954")
+    await ui.context.client.connected()
     # All Spotify lookups for the page happen up front: tracks in batches of 50, artists in
     # parallel, and anything looked up before comes straight from the cache.
-    if RESULT_TYPE in ("songs", "albums"):
-        tracks = track_details(sp, [uri for ((_, _, uri), _) in RESULT_DATA])
-    elif RESULT_TYPE == "artists":
-        artist_info = artist_details(sp, [artist for (artist, _) in RESULT_DATA])
+    try:
+        if RESULT_TYPE in ("songs", "albums"):
+            tracks = await run.io_bound(track_details, sp, [uri for ((_, _, uri), _) in RESULT_DATA])
+        elif RESULT_TYPE == "artists":
+            artist_info = await run.io_bound(artist_details, sp, [artist for (artist, _) in RESULT_DATA])
+    except LOOKUP_ERRORS as error:
+        loading.delete()
+        ui.notify(f"Couldn't load details from Spotify: {error}", type="negative", multi_line=True)
+        ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
+        return
+    loading.delete()
 
     # Album cover for a track, from the batched lookup
     def get_album_cover(track_uri):
@@ -214,12 +239,18 @@ def results_page():
             ui.label("Generated Collage")
             collage = ui.image().classes("w-full")
 
-        def show_collage():
+        async def show_collage():
             # Built only when asked for, and shown in the browser rather than on the server
             if not album_covers:
                 ui.notify("None of these songs have cover art.", type="warning")
                 return
-            collage.set_source(get_collage(album_covers))
+            try:
+                # downloading the covers is slow, so it runs in a worker thread
+                image = await run.io_bound(get_collage, album_covers)
+            except LOOKUP_ERRORS as error:
+                ui.notify(f"Couldn't build the collage: {error}", type="negative", multi_line=True)
+                return
+            collage.set_source(image)
             dialog.open()
 
         ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
@@ -246,4 +277,5 @@ def results_page():
 
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env
 # to keep sessions across restarts; otherwise a new random secret is used each run.
-ui.run(dark=True, storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))
+# PORT lets a second copy run alongside (e.g. for testing); default 8080.
+ui.run(dark=True, port=int(os.getenv("PORT", "8080")), storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))

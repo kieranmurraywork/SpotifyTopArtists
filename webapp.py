@@ -137,7 +137,18 @@ def home_page(start: bool = False):
         "transition-all duration-700 opacity-0"
     )
     with welcome:
-        ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold")
+        ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
+        stats = SpotifyStreamingHistory.summary_stats()
+        years = (f"{stats['first_year']}–{stats['last_year']}"
+                 if stats["first_year"] != stats["last_year"] else str(stats["first_year"]))
+        with ui.row().classes("justify-center gap-4 my-4"):
+            for value, label in [(f"{stats['streams']:,}", "streams"),
+                                 (f"{stats['hours']:,}", "hours listened"),
+                                 (years, "years"),
+                                 (f"{stats['artists']:,}", "artists")]:
+                with ui.column().classes("items-center gap-0 min-w-[7rem]"):
+                    ui.label(value).classes("text-2xl font-bold text-[#1DB954]")
+                    ui.label(label).classes("text-sm opacity-80")
         ui.button("Start", on_click=start_app, color="#1DB954")
     welcome.classes(remove="opacity-0")
 

@@ -11,13 +11,13 @@ import SpotifyStreamingHistory
 
 # A tiny fake history (already cleaned, oldest first) so tests never read the real export.
 FAKE_STREAMS = [
-    ("2023-05-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a"),
-    ("2023-06-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a"),
-    ("2023-07-01T10:00:00Z", "Song B", "Album X", "Artist 1", "spotify:track:b"),
-    ("2024-01-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a2"),
-    ("2024-02-01T10:00:00Z", "Song C", "Album Y", "Artist 2", "spotify:track:c"),
-    ("2024-03-01T10:00:00Z", "Song C", "Album Y", "Artist 2", None),
-    ("2024-04-01T10:00:00Z", "Song D", "Album Z", "artist 3", "spotify:track:d"),
+    ("2023-05-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a", 200_000),
+    ("2023-06-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a", 200_000),
+    ("2023-07-01T10:00:00Z", "Song B", "Album X", "Artist 1", "spotify:track:b", 200_000),
+    ("2024-01-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a2", 200_000),
+    ("2024-02-01T10:00:00Z", "Song C", "Album Y", "Artist 2", "spotify:track:c", 200_000),
+    ("2024-03-01T10:00:00Z", "Song C", "Album Y", "Artist 2", None, 200_000),
+    ("2024-04-01T10:00:00Z", "Song D", "Album Z", "artist 3", "spotify:track:d", 200_000),
 ]
 
 

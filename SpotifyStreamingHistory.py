@@ -26,8 +26,8 @@ MIN_STREAM_MS = 30_000
 CACHE_FILE = "history_cache.parquet"
 CACHE_INFO_FILE = "history_cache.json"
 # Bump this whenever the cleaning rules in _parse_history change, to force a rebuild.
-CACHE_VERSION = 1
-STREAM_COLUMNS = ["ts", "song", "album", "artist", "uri"]
+CACHE_VERSION = 2  # 2: keeps ms_played for the listening-hours stat
+STREAM_COLUMNS = ["ts", "song", "album", "artist", "uri", "ms_played"]
 
 
 def history_files():
@@ -47,6 +47,23 @@ def available_years():
                 if len(piece) == 4 and piece.isdigit():
                     years.add(int(piece))
     return sorted(years)
+
+
+def summary_stats(history=None):
+    """Headline numbers for the welcome screen: {"streams", "hours", "first_year",
+    "last_year", "artists"}. Hours count only plays that have a duration."""
+    if history is None:
+        history = load_history()
+    if history.empty:
+        return {"streams": 0, "hours": 0, "first_year": None, "last_year": None, "artists": 0}
+    years = history["ts"].str[:4].astype(int)
+    return {
+        "streams": len(history),
+        "hours": round(float(history["ms_played"].fillna(0).sum()) / 3_600_000),
+        "first_year": int(years.min()),
+        "last_year": int(years.max()),
+        "artists": history["artist"].nunique(),
+    }
 
 
 def _read_json(path):
@@ -70,9 +87,11 @@ def _parse_history(files):
             album = stream.get("master_metadata_album_album_name")
             if song is None or artist is None or album is None:
                 continue  # podcasts, audiobooks and unknown tracks
-            if (stream.get("ms_played") or 0) < MIN_STREAM_MS:
+            ms_played = stream.get("ms_played") or 0
+            if ms_played < MIN_STREAM_MS:
                 continue  # skipped before it counted as a stream
-            records.append((stream["ts"], song, album, artist, stream.get("spotify_track_uri")))
+            records.append((stream["ts"], song, album, artist, stream.get("spotify_track_uri"),
+                            ms_played))
     records.sort()  # timestamps are ISO 8601, so text order is time order
     return pd.DataFrame.from_records(records, columns=STREAM_COLUMNS)
 

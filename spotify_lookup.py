@@ -78,6 +78,18 @@ def track_details(sp, uris):
     return {uri: cache[uri] for uri in wanted}
 
 
+def uri_to_link(uri):
+    """Open-in-browser link for a Spotify URI, e.g. spotify:track:ID ->
+    https://open.spotify.com/track/ID. Returns "#" for a missing or malformed URI."""
+    if not uri:
+        return "#"
+    parts = uri.split(":")  # ['spotify', 'track', '4pvb0WLRcMtbPGmtejJJ6y']
+    if len(parts) != 3:
+        return "#"
+    _, kind, id_ = parts
+    return f"https://open.spotify.com/{kind}/{id_}"
+
+
 def _search_artist(sp, name):
     results = sp.search(q=f"artist:{name}", type="artist", limit=1)
     items = results["artists"]["items"]

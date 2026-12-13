@@ -1,0 +1,51 @@
+from SpotifyStreamingHistory import readInStreams, topAlbum, topArtists, topSongs
+
+
+def test_read_all_years(fake_history):
+    streams, _, artists, _ = readInStreams("all")
+    assert len(streams["song"]) == 7
+    assert artists.count("Artist 1") == 4
+
+
+def test_read_one_year_filters_by_timestamp(fake_history):
+    streams, _, _, _ = readInStreams(2024)
+    assert len(streams["song"]) == 4
+    assert all(date.startswith("2024") for date in streams["date"])
+
+
+def test_read_ignores_artists_case_insensitively(fake_history):
+    _, _, artists, _ = readInStreams("all", ignore=["ARTIST 1"])
+    assert "Artist 1" not in artists
+    assert len(artists) == 3
+
+
+def test_missing_uri_stays_none(fake_history):
+    streams, _, _, _ = readInStreams("2024")
+    assert None in streams["uri"]
+
+
+def test_top_artists(fake_history):
+    _, _, artists, _ = readInStreams("all")
+    assert topArtists(artists, 2, plot=False) == [("Artist 1", 4), ("Artist 2", 2)]
+
+
+def test_top_songs_uses_latest_uri_and_skips_cover(fake_history):
+    _, song_pairs, _, _ = readInStreams("all")
+    result, image = topSongs(song_pairs, 2, "all", sp=None, make_cover=False, plot=False)
+    assert image is None
+    # Song A was played 3 times; its newest URI wins
+    assert result[0] == (("Song A", "Artist 1", "spotify:track:a2"), 3)
+    # Song C's latest stream has no URI, so the earlier one is kept
+    assert result[1] == (("Song C", "Artist 2", "spotify:track:c"), 2)
+
+
+def test_top_albums(fake_history):
+    _, _, _, albums = readInStreams("all")
+    result = topAlbum(albums, 3, sp=None, plot=False)
+    assert [(album, count) for (album, _, _), count in result] == [
+        ("Album X", 4), ("Album Y", 2), ("Album Z", 1)]
+
+
+def test_range_larger_than_data(fake_history):
+    _, _, artists, _ = readInStreams("all")
+    assert len(topArtists(artists, 100, plot=False)) == 3

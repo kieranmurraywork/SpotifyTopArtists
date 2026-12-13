@@ -1,0 +1,29 @@
+import os
+import sys
+
+import pandas as pd
+import pytest
+
+# Tests import the project's modules from the repo root.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import SpotifyStreamingHistory
+
+# A tiny fake history (already cleaned, oldest first) so tests never read the real export.
+FAKE_STREAMS = [
+    ("2023-05-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a"),
+    ("2023-06-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a"),
+    ("2023-07-01T10:00:00Z", "Song B", "Album X", "Artist 1", "spotify:track:b"),
+    ("2024-01-01T10:00:00Z", "Song A", "Album X", "Artist 1", "spotify:track:a2"),
+    ("2024-02-01T10:00:00Z", "Song C", "Album Y", "Artist 2", "spotify:track:c"),
+    ("2024-03-01T10:00:00Z", "Song C", "Album Y", "Artist 2", None),
+    ("2024-04-01T10:00:00Z", "Song D", "Album Z", "artist 3", "spotify:track:d"),
+]
+
+
+@pytest.fixture
+def fake_history(monkeypatch):
+    """Make readInStreams use FAKE_STREAMS instead of the export on disk."""
+    history = pd.DataFrame.from_records(FAKE_STREAMS, columns=SpotifyStreamingHistory.STREAM_COLUMNS)
+    monkeypatch.setattr(SpotifyStreamingHistory, "load_history", lambda: history)
+    return history

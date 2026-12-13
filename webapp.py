@@ -7,7 +7,7 @@ from spotipy import SpotifyException
 import SpotifyStreamingHistory
 from SpotifyStreamingHistory import available_years, topAlbum, topArtists, topSongs
 from main import average_image, cover_to_rgb, create_playlist, download_covers
-from spotify_lookup import artist_details, track_details
+from spotify_lookup import artist_details, track_details, uri_to_link
 
 # Years offered in the dropdown, taken from the history files (includes the latest year)
 YEARS = available_years()
@@ -178,15 +178,6 @@ async def results_page():
     # Album cover for a track, from the batched lookup
     def get_album_cover(track_uri):
         return tracks.get(track_uri, {}).get("cover")
-    # Creates a url link from the uri to allow the user to access the songs from the webapp
-    def uri_to_link(uri: str) -> str:
-        if not uri:
-            return "#"
-        parts = uri.split(':')  # ['spotify', 'track', '4pvb0WLRcMtbPGmtejJJ6y']
-        if len(parts) != 3:
-            return "#"  # or raise an error
-        _, kind, id_ = parts
-        return f"https://open.spotify.com/{kind}/{id_}"
     # Returns the album uri when given a spotify track uri
     def get_album_uri_from_track(track_uri):
         return tracks.get(track_uri, {}).get("album_uri")

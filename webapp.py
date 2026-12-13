@@ -27,22 +27,27 @@ MAX_RANGE = 100
 def build_results(type_, year, range_, playlist):
     """Read the streams and work out the top list. Slow (Spotify calls, image downloads),
     so the web app runs it with run.io_bound to keep the page responsive.
-    Returns (result_data, result_type)."""
+    Returns (result_data, result_type, playlist_info). playlist_info is None when no
+    playlist was asked for, else {"url": link} or {"error": message}."""
     _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(year)
     # plot=False: the web app doesn't show the matplotlib charts, so don't draw them
     match type_:
         case "Artists":
-            return topArtists(artists, range_, plot=False), "artists"
+            return topArtists(artists, range_, plot=False), "artists", None
         case "Songs":
             # covers are only downloaded when they're needed for the playlist image
             result_data, outputImage = topSongs(song_pairs, range_, year, sp,
                                                 make_cover=playlist, plot=False)
+            playlist_info = None
             if playlist:
                 songuri = [uri for ((song, artist, uri), count) in result_data if uri]
-                create_playlist(sp, songuri, outputImage, range_, year)
-            return result_data, "songs"
+                try:
+                    playlist_info = {"url": create_playlist(sp, songuri, outputImage, range_, year)}
+                except LOOKUP_ERRORS as error:  # still show the results if the playlist fails
+                    playlist_info = {"error": str(error)}
+            return result_data, "songs", playlist_info
         case "Albums":
-            return topAlbum(albums, range_, sp, plot=False), "albums"
+            return topAlbum(albums, range_, sp, plot=False), "albums", None
     raise ValueError(f"Unknown data type: {type_}")
 
 
@@ -118,7 +123,8 @@ def home_page():
         read_button.props("loading")  # spinner on the button, and it can't be clicked again
         try:
             # runs in a worker thread, so other tabs and this page keep working meanwhile
-            result_data, result_type = await run.io_bound(build_results, type_, year, range_, playlist)
+            result_data, result_type, playlist_info = await run.io_bound(
+                build_results, type_, year, range_, playlist)
         except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
             ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
             return
@@ -127,6 +133,7 @@ def home_page():
 
         app.storage.user["result_data"] = result_data
         app.storage.user["result_type"] = result_type
+        app.storage.user["playlist_info"] = playlist_info
         ui.navigate.to('/results')
 
     # --- WELCOME SCREEN ---
@@ -187,6 +194,15 @@ async def results_page():
         ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
         return
     loading.delete()
+
+    # Playlist made (or failed) on the form page: say so, with a link to open it
+    playlist_info = app.storage.user.pop("playlist_info", None)
+    if playlist_info and playlist_info.get("url"):
+        with ui.row().classes("items-center gap-2 p-3 rounded bg-[#1DB95422] mb-3"):
+            ui.label("Playlist created.")
+            ui.link("Open it on Spotify", playlist_info["url"], new_tab=True).classes("text-[#1DB954] font-bold")
+    elif playlist_info:
+        ui.notify(f"Couldn't create the playlist: {playlist_info['error']}", type="negative", multi_line=True)
 
     # Album cover for a track, from the batched lookup
     def get_album_cover(track_uri):

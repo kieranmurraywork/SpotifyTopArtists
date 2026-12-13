@@ -88,7 +88,7 @@ def average_image(images):
 
 
 def create_playlist(sp, results, playlistCover, count, coverage):
-    """Create a playlist.
+    """Create a playlist and return its open.spotify.com link.
 
     results is either a current_user_top_tracks response, or a plain list of track URIs.
     """
@@ -106,13 +106,15 @@ def create_playlist(sp, results, playlistCover, count, coverage):
     # Spotify accepts at most 100 tracks per request
     for start in range(0, len(track), 100):
         sp.playlist_add_items(playlist["id"], track[start:start + 100], position=None)
+    link = playlist["external_urls"]["spotify"]
     if playlistCover is None:
-        return
+        return link
     playlistFile = BytesIO()
     playlistCover.save(playlistFile, format="jpeg")
     playlistBytes = playlistFile.getvalue()
     playlistB64 = base64.b64encode(playlistBytes)
     sp.playlist_upload_cover_image(playlist["id"], image_b64=playlistB64)
+    return link
 
 def create_slideshow(imageList):
     with imageio.get_writer('movie.mp4', mode='I') as writer:  # set the format to mp4 importing multiple images

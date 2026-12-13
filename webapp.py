@@ -55,7 +55,8 @@ def build_results(type_, year, range_, playlist):
 app.add_static_files("/assets", "assets")
 ui.add_head_html('<link rel="stylesheet" href="/assets/style.css">', shared=True)
 
-CARD_CLASSES = ("w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] "
+# Full width on phones, half width from the md breakpoint (768 px) up
+CARD_CLASSES = ("w-full md:w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] "
                 "hover:bg-[#1DB95422] transition")
 
 
@@ -63,14 +64,18 @@ def result_card(rank, title, streams, link, image=None, subtitle=None, round_ima
     """One ranked result: cover/photo, rank, title, optional subtitle (the artist),
     stream count, and a Go To Spotify button. Used for artists, songs and albums."""
     with ui.card().classes(CARD_CLASSES):
-        with ui.row().classes("items-center gap-4 w-full"):
+        # wrap=False keeps everything on one line; long names truncate instead
+        with ui.row(wrap=False).classes("items-center gap-3 md:gap-4 w-full"):
             if image:
-                ui.image(image).classes("w-14 h-14 " + ("rounded-full" if round_image else "rounded"))
-            ui.label(str(rank)).classes("text-xl font-bold text-[#1DB954] w-8 text-center")
-            ui.label(title).classes("font-bold text-[#1DB954] w-40 truncate")
-            if subtitle:
-                ui.label(subtitle).classes("opacity-80 w-32 truncate")
-            ui.label(f"{streams} streams").classes("opacity-60 ml-auto")
+                ui.image(image).classes("w-14 h-14 shrink-0 " + ("rounded-full" if round_image else "rounded"))
+            ui.label(str(rank)).classes("text-xl font-bold text-[#1DB954] w-8 shrink-0 text-center")
+            # title and artist: stacked on phones, side by side from md up
+            with ui.element("div").classes("flex flex-col md:flex-row md:items-center md:gap-4 "
+                                           "min-w-0 flex-1 md:flex-none"):
+                ui.label(title).classes("font-bold text-[#1DB954] truncate w-full md:w-40")
+                if subtitle:
+                    ui.label(subtitle).classes("opacity-80 truncate w-full md:w-32")
+            ui.label(f"{streams} streams").classes("opacity-60 ml-auto shrink-0 whitespace-nowrap")
         with ui.link(target=link, new_tab=True).classes("no-underline").style("color:white"):
             ui.button("Go To Spotify", color="#1DB954")
 

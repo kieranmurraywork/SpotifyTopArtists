@@ -6,6 +6,7 @@ from spotipy import SpotifyException
 
 import SpotifyStreamingHistory
 from SpotifyStreamingHistory import available_years, topAlbum, topArtists, topSongs
+from charts import streams_chart
 from export import results_to_csv
 from main import average_image, cover_to_rgb, create_playlist, download_covers
 from spotify_lookup import artist_details, track_details, uri_to_link
@@ -257,6 +258,15 @@ async def results_page():
     # Returns the album uri when given a spotify track uri
     def get_album_uri_from_track(track_uri):
         return tracks.get(track_uri, {}).get("album_uri")
+
+    # Chart of stream counts above the cards; the expansion lets the user hide it
+    if RESULT_TYPE == "artists":
+        entries = [(artist, "", streams) for artist, streams in RESULT_DATA]
+    else:
+        entries = [(name, artist, streams) for (name, artist, _), streams in RESULT_DATA]
+    options, height = streams_chart(entries)
+    with ui.expansion("Chart", icon="bar_chart", value=True).classes("w-full md:w-3/4 mb-3"):
+        ui.echart(options).classes("w-full").style(f"height: {height}px")
 
     links = []  # each entry's Spotify link, for the CSV download
     # --- ARTISTS MODE ---

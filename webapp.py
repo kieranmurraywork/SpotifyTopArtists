@@ -82,7 +82,13 @@ def result_card(rank, title, streams, link, image=None, subtitle=None, round_ima
 
 # Homepage initialisation and design creation
 @ui.page('/')
-def home_page():
+def home_page(start: bool = False):
+    """start=True (Back from results, /?start=true) skips the welcome screen."""
+    # Choices from the last run in this browser, so Back keeps them. Values no longer
+    # offered (e.g. a year gone from the export) are dropped.
+    saved = app.storage.user.get("form", {})
+    data_types = ["Albums", "Artists", "Songs"]
+    year_options = YEARS + ["all"]
     #Start page initialisation
     def start_app():
         welcome.classes(add="opacity-0")
@@ -112,6 +118,8 @@ def home_page():
         app.storage.user["result_data"] = result_data
         app.storage.user["result_type"] = result_type
         app.storage.user["playlist_info"] = playlist_info
+        # Playlist is left out on purpose: rerunning with it still ticked would make a duplicate.
+        app.storage.user["form"] = {"type": type_, "year": year, "range": range_}
         ui.navigate.to('/results')
 
     # --- WELCOME SCREEN ---
@@ -129,15 +137,22 @@ def home_page():
         "items-center justify-center w-full h-full absolute top-0 left-0 "
         "transition-all duration-700 opacity-0 hidden"
     )
+    if start:  # coming back from the results: straight to the form, no welcome animation
+        welcome.classes(add="hidden")
+        main_ui.classes(remove="hidden opacity-0")
     with main_ui:
         ui.image("assets/Spotify Logo.png").classes("w-24 mb-2")
         ui.label("Spotify Streaming History").classes("text-xl font-bold mb-4")
 
         with ui.column().classes("items-center w-full"):
-            dataOption = ui.select(["Albums", "Artists", "Songs"], label="Data Type").classes("w-64")
-            yearOption = ui.select(YEARS + ["all"], label="Year").classes("w-64")
+            dataOption = ui.select(data_types, label="Data Type",
+                                   value=saved.get("type") if saved.get("type") in data_types else None
+                                   ).classes("w-64")
+            yearOption = ui.select(year_options, label="Year",
+                                   value=saved.get("year") if saved.get("year") in year_options else None
+                                   ).classes("w-64")
             # precision=0 keeps it a whole number; min/max clamp it when the box loses focus
-            rangeOption = ui.number(label="Range", value=10, min=1, max=MAX_RANGE, step=1,
+            rangeOption = ui.number(label="Range", value=saved.get("range", 10), min=1, max=MAX_RANGE, step=1,
                                     precision=0).classes("w-64")
             playlistOption = ui.checkbox("Create a Playlist?",value=False).classes("w-64")
 
@@ -153,7 +168,7 @@ async def results_page():
         with ui.column().classes("items-center w-full mt-16 gap-4"):
             ui.label("No results yet").classes("text-2xl font-bold")
             ui.label("Pick a data type, year and range to see your top list.").classes("opacity-70")
-            ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
+            ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
         return
 
     # Send the page first with a spinner, then do the Spotify lookups in a worker thread.
@@ -169,7 +184,7 @@ async def results_page():
     except LOOKUP_ERRORS as error:
         loading.delete()
         ui.notify(f"Couldn't load details from Spotify: {error}", type="negative", multi_line=True)
-        ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
+        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
         return
     loading.delete()
 
@@ -236,7 +251,7 @@ async def results_page():
         for i, ((album, artist, uri), streams) in enumerate(RESULT_DATA, start=1):
             album_link = uri_to_link(get_album_uri_from_track(uri))
             result_card(i, album, streams, album_link, image=get_album_cover(uri), subtitle=artist)
-    ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
+    ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
 
 
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env

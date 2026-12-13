@@ -26,13 +26,17 @@ LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
 MAX_RANGE = 100
 
 
-def build_results(type_, year, range_, playlist, ignore=()):
+def build_results(type_, year, range_, playlist, ignore=(), only_artist=None):
     """Read the streams and work out the top list. Slow (Spotify calls, image downloads),
     so the web app runs it with run.io_bound to keep the page responsive.
     Returns (result_data, result_type, playlist_info). playlist_info is None when no
     playlist was asked for, else {"url": link} or {"error": message}.
-    ignore: artist names to leave out of the results."""
-    _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(year, ignore=ignore)
+    ignore: artist names to leave out of the results.
+    only_artist: top songs/albums of just this artist (not used for the artists list)."""
+    if type_ == "Artists":
+        only_artist = None  # a top-artists list of one artist isn't useful
+    _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(
+        year, ignore=ignore, only_artist=only_artist)
     # plot=False: the web app doesn't show the matplotlib charts, so don't draw them
     match type_:
         case "Artists":
@@ -102,6 +106,7 @@ def home_page(start: bool = False):
         year = yearOption.value
         playlist = playlistOption.value
         ignore = ignoreOption.value or []
+        only_artist = artistOption.value or None
         # ui.number gives a float, or None when the box is empty
         range_ = int(rangeOption.value) if rangeOption.value is not None else 0
         if not type_ or year is None or not 1 <= range_ <= MAX_RANGE:
@@ -112,7 +117,7 @@ def home_page(start: bool = False):
         try:
             # runs in a worker thread, so other tabs and this page keep working meanwhile
             result_data, result_type, playlist_info = await run.io_bound(
-                build_results, type_, year, range_, playlist, ignore)
+                build_results, type_, year, range_, playlist, ignore, only_artist)
         except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
             ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
             return
@@ -123,7 +128,8 @@ def home_page(start: bool = False):
         app.storage.user["result_type"] = result_type
         app.storage.user["playlist_info"] = playlist_info
         # Playlist is left out on purpose: rerunning with it still ticked would make a duplicate.
-        app.storage.user["form"] = {"type": type_, "year": year, "range": range_, "ignore": ignore}
+        app.storage.user["form"] = {"type": type_, "year": year, "range": range_, "ignore": ignore,
+                                    "artist": only_artist}
         ui.navigate.to('/results')
 
     # --- WELCOME SCREEN ---
@@ -158,6 +164,11 @@ def home_page(start: bool = False):
             # precision=0 keeps it a whole number; min/max clamp it when the box loses focus
             rangeOption = ui.number(label="Range", value=saved.get("range", 10), min=1, max=MAX_RANGE, step=1,
                                     precision=0).classes("w-64")
+            # optional: top songs/albums of just this artist (type to search)
+            artistOption = ui.select(ARTISTS, label="Only this artist (songs/albums)", with_input=True,
+                                     clearable=True,
+                                     value=saved.get("artist") if saved.get("artist") in ARTISTS else None
+                                     ).classes("w-64")
             # type to search; picked artists show as chips
             ignoreOption = ui.select(ARTISTS, label="Ignore artists", multiple=True, with_input=True,
                                      clearable=True,

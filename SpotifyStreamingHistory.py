@@ -129,12 +129,13 @@ def load_history():
     return history
 
 
-def readInStreams(year, ignore=None):
+def readInStreams(year, ignore=None, only_artist=None):
     """Load every stream from the export, optionally for one year only.
 
     year: a year (int or str) or "all". Filtering uses each stream's own timestamp,
     so it doesn't matter which file a stream happens to be stored in.
     ignore: artist names to leave out (case-insensitive).
+    only_artist: if given, keep only this artist's streams (case-insensitive).
     Plays shorter than 30 seconds are skipped, matching how Spotify counts streams.
     Streams are returned oldest first.
     """
@@ -145,6 +146,8 @@ def readInStreams(year, ignore=None):
     ignored = {name.casefold() for name in (ignore or [])}
     if ignored:
         history = history[~history["artist"].str.casefold().isin(ignored)]
+    if only_artist:
+        history = history[history["artist"].str.casefold() == only_artist.casefold()]
 
     uris = history["uri"].astype(object)
     streams = {

@@ -49,3 +49,15 @@ def test_top_albums(fake_history):
 def test_range_larger_than_data(fake_history):
     _, _, artists, _ = readInStreams("all")
     assert len(topArtists(artists, 100, plot=False)) == 3
+
+
+def test_only_artist_case_insensitive(fake_history):
+    _, song_pairs, artists, albums = readInStreams("all", only_artist="ARTIST 2")
+    assert set(artists) == {"Artist 2"}
+    assert {artist for _, artist, _ in song_pairs} == {"Artist 2"}
+    assert {album for album, _, _ in albums} == {"Album Y"}
+
+
+def test_only_artist_with_year_and_no_match(fake_history):
+    _, _, artists, _ = readInStreams(2023, only_artist="Artist 2")
+    assert artists == []

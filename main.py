@@ -16,6 +16,11 @@ import base64
 import glob
 
 
+# One re-login is needed after "user-read-recently-played" was added (see recent_plays.py).
+SCOPE = ("playlist-modify-public user-top-read ugc-image-upload playlist-modify-private "
+         "user-read-recently-played")
+
+
 def create_spotify_client():
     load_dotenv(dotenv_path=".env")
     cache_path = ".cache"
@@ -23,7 +28,7 @@ def create_spotify_client():
         client_id=os.getenv("SPOTIFY_CLIENT_ID"),
         client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
         redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-        scope="playlist-modify-public user-top-read ugc-image-upload playlist-modify-private",
+        scope=SCOPE,
         cache_path=cache_path,
     )
 
@@ -39,7 +44,7 @@ def create_spotify_client():
         client_id=os.getenv("SPOTIFY_CLIENT_ID"),
         client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
         redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-        scope="playlist-modify-public user-top-read ugc-image-upload playlist-modify-private",
+        scope=SCOPE,
         cache_path=cache_path,
         )
             auth.get_access_token(as_dict=True)

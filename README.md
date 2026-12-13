@@ -43,3 +43,9 @@ Flags
 -f --first_played SONG ARTIST - Show when you first played a song, e.g. `-f "august" "Taylor Swift"`
 
 -i --ignore ARTIST [ARTIST ...] - Artists to leave out of the results
+
+Recent plays (between exports)
+-
+The Spotify API can return your last 50 plays, so plays since your last export can show up in the app without requesting a new one. This needs the `user-read-recently-played` scope, so the first run opens Spotify's login page once (re-login).
+
+Run `uv run python recent_plays.py` (ideally every hour or so, since only the last 50 plays are available and older ones can't be fetched later). New plays are saved to `recent_plays.parquet` (gitignored) and merged with the export; plays already in the export are ignored. Recent plays have no duration, so they count as streams but add nothing to the listening hours.

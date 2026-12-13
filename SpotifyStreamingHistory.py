@@ -15,6 +15,7 @@ from matplotlib import pyplot as plt
 
 from main import (average_image, cover_to_rgb, create_playlist, create_spotify_client,
                   download_covers, url_to_image)
+from recent_plays import read_recent, recent_signature, recent_years
 from spotify_lookup import track_details
 
 # Every folder whose name starts with this is read, so a second export
@@ -38,8 +39,9 @@ def history_files():
 
 
 def available_years():
-    """Years that appear in the history file names, e.g. [2013, 2014, ..., 2026]."""
-    years = set()
+    """Years that appear in the history file names, e.g. [2013, 2014, ..., 2026],
+    plus any year only seen in the recent plays."""
+    years = set(recent_years())
     for path in history_files():
         for part in os.path.basename(path).removesuffix(".json").split("_"):
             # handles both "..._2018.json" and "..._2018-2020_1.json"
@@ -106,7 +108,25 @@ def _history_signature(files):
     }
 
 
-_loaded = {"signature": None, "history": None}  # in-memory copy, reused while the files are unchanged
+# in-memory copy, reused while the export and the recent plays file are unchanged
+_loaded = {"signature": None, "history": None}
+
+
+def _merge_recent(history):
+    """Add the recent plays (from the API) to the export's streams, oldest first.
+
+    A recent play is dropped if its ts is already in the export, or is not newer than the
+    export's newest ts (the two sources overlap for the days the export covers)."""
+    recent = read_recent()
+    if recent.empty:
+        return history
+    recent = recent[~recent["ts"].isin(history["ts"])]
+    if not history.empty:
+        recent = recent[recent["ts"] > history["ts"].max()]
+    if recent.empty:
+        return history
+    merged = pd.concat([history, recent[STREAM_COLUMNS]], ignore_index=True)
+    return merged.sort_values("ts", kind="stable", ignore_index=True)
 
 
 def load_history():
@@ -123,7 +143,8 @@ def load_history():
             "Extract your Spotify data export into this directory first."
         )
     signature = _history_signature(files)
-    if _loaded["signature"] == signature:
+    memory_key = (signature, recent_signature())  # changes when recent_plays.parquet changes
+    if _loaded["signature"] == memory_key:
         return _loaded["history"]
 
     history = None
@@ -144,7 +165,8 @@ def load_history():
         except (OSError, ImportError) as error:
             print(f"Couldn't save the history cache ({error}); it will be re-read next time.")
 
-    _loaded["signature"], _loaded["history"] = signature, history
+    history = _merge_recent(history)
+    _loaded["signature"], _loaded["history"] = memory_key, history
     return history
 
 

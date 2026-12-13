@@ -160,6 +160,14 @@ async def results_page():
     RESULT_DATA = app.storage.user.get("result_data", [])
     RESULT_TYPE = app.storage.user.get("result_type", "")
 
+    # Nothing to show: opened directly, after a restart, or a year with no streams
+    if not RESULT_DATA:
+        with ui.column().classes("items-center w-full mt-16 gap-4"):
+            ui.label("No results yet").classes("text-2xl font-bold")
+            ui.label("Pick a data type, year and range to see your top list.").classes("opacity-70")
+            ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
+        return
+
     # Send the page first with a spinner, then do the Spotify lookups in a worker thread.
     loading = ui.spinner(size="lg", color="#1DB954")
     await ui.context.client.connected()

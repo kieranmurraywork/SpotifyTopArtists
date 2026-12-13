@@ -6,6 +6,7 @@ from spotipy import SpotifyException
 
 import SpotifyStreamingHistory
 from SpotifyStreamingHistory import available_years, topAlbum, topArtists, topSongs
+from export import results_to_csv
 from main import average_image, cover_to_rgb, create_playlist, download_covers
 from spotify_lookup import artist_details, track_details, uri_to_link
 
@@ -215,14 +216,15 @@ async def results_page():
     def get_collage(covers):
         """Average of the given cover URLs, as a PIL image for display in the browser."""
         return average_image([cover_to_rgb(img) for img in download_covers(covers)])
+    links = []  # each entry's Spotify link, for the CSV download
     # --- ARTISTS MODE ---
     if RESULT_TYPE == "artists":
         ui.label("Top Artists")
         with ui.row().classes("flex-wrap gap-0 justify-center"):
             for i, (artist, streams) in enumerate(RESULT_DATA, start=1):
                 info = artist_info[artist]
-                result_card(i, artist, streams, uri_to_link(info["uri"]), image=info["image"],
-                            round_image=True)
+                links.append(uri_to_link(info["uri"]))
+                result_card(i, artist, streams, links[-1], image=info["image"], round_image=True)
     # --- SONGS MODE ---
     elif RESULT_TYPE == "songs":
         album_covers = []
@@ -231,6 +233,7 @@ async def results_page():
             link = uri_to_link(uri)
             if cover_url:
                 album_covers.append(cover_url)
+            links.append(link)
             result_card(i, song, streams, link, image=cover_url, subtitle=artist)
         with ui.dialog() as dialog, ui.card().style('width: 600px; max-width: none'):
             ui.label("Generated Collage")
@@ -258,8 +261,16 @@ async def results_page():
     elif RESULT_TYPE == "albums":
         for i, ((album, artist, uri), streams) in enumerate(RESULT_DATA, start=1):
             album_link = uri_to_link(get_album_uri_from_track(uri))
+            links.append(album_link)
             result_card(i, album, streams, album_link, image=get_album_cover(uri), subtitle=artist)
-    ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
+    def download_csv():
+        year = app.storage.user.get("form", {}).get("year", "")
+        ui.download.content(results_to_csv(RESULT_TYPE, RESULT_DATA, links),
+                            f"top_{len(RESULT_DATA)}_{RESULT_TYPE}_{year}.csv", "text/csv")
+
+    with ui.row().classes("gap-2"):
+        ui.button("Download CSV", on_click=download_csv, color="#1DB954")
+        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
 
 
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env

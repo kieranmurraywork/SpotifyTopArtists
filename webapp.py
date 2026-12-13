@@ -51,60 +51,33 @@ def build_results(type_, year, range_, playlist):
     raise ValueError(f"Unknown data type: {type_}")
 
 
+# Serve assets/ (logo, style.css) and load the stylesheet on every page
+app.add_static_files("/assets", "assets")
+ui.add_head_html('<link rel="stylesheet" href="/assets/style.css">', shared=True)
+
+CARD_CLASSES = ("w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] "
+                "hover:bg-[#1DB95422] transition")
+
+
+def result_card(rank, title, streams, link, image=None, subtitle=None, round_image=False):
+    """One ranked result: cover/photo, rank, title, optional subtitle (the artist),
+    stream count, and a Go To Spotify button. Used for artists, songs and albums."""
+    with ui.card().classes(CARD_CLASSES):
+        with ui.row().classes("items-center gap-4 w-full"):
+            if image:
+                ui.image(image).classes("w-14 h-14 " + ("rounded-full" if round_image else "rounded"))
+            ui.label(str(rank)).classes("text-xl font-bold text-[#1DB954] w-8 text-center")
+            ui.label(title).classes("font-bold text-[#1DB954] w-40 truncate")
+            if subtitle:
+                ui.label(subtitle).classes("opacity-80 w-32 truncate")
+            ui.label(f"{streams} streams").classes("opacity-60 ml-auto")
+        with ui.link(target=link, new_tab=True).classes("no-underline").style("color:white"):
+            ui.button("Go To Spotify", color="#1DB954")
+
+
 # Homepage initialisation and design creation
 @ui.page('/')
 def home_page():
-    ui.add_head_html("""
-    <style>
-    .spotify-table {
-        background-color: #121212;
-        color: #FFFFFF;
-        border-radius: 8px;
-        overflow: hidden;
-        border: 1px solid #1DB95433;
-        width: 100%;
-    }
-
-    /* Target the actual table inside NiceGUI's wrapper */
-    .spotify-table table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    /* Header row */
-    .spotify-table thead tr {
-        background-color: #1DB95422;
-        cursor: pointer;
-    }
-
-    .spotify-table th {
-        color: #1DB954;
-        font-weight: bold;
-        padding: 12px;
-        text-align: left;
-        font-size: 1.1rem;
-        border-bottom: 1px solid #1DB95444;
-    }
-
-    /* Body rows */
-    .spotify-table td {
-        padding: 10px 12px;
-        border-bottom: 1px solid #1DB95422;
-    }
-
-    /* Hover effect */
-    .spotify-table tbody tr:hover {
-        background-color: #1DB95411;
-        cursor: pointer;
-        transition: background-color 0.2s ease-in-out;
-    }
-
-    /* Remove last row border */
-    .spotify-table tbody tr:last-child td {
-        border-bottom: none;
-    }
-    </style>
-    """)
     #Start page initialisation
     def start_app():
         welcome.classes(add="opacity-0")
@@ -219,22 +192,9 @@ async def results_page():
         ui.label("Top Artists")
         with ui.row().classes("flex-wrap gap-0 justify-center"):
             for i, (artist, streams) in enumerate(RESULT_DATA, start=1):
-                image_url = artist_info[artist]["image"]
-                uri = artist_info[artist]["uri"]
-                link = uri_to_link(uri) if uri else "#"
-
-                with ui.card().classes(
-                        "w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] hover:bg-[#1DB95422] transition"
-                ):
-                    with ui.row().classes("items-center gap-4 w-full"):
-                        if image_url:
-                            ui.image(image_url).classes("w-14 h-14 rounded-full")
-
-                        ui.label(str(i)).classes("text-xl font-bold text-[#1DB954] w-8 text-center")
-                        ui.label(artist).classes("font-bold text-[#1DB954] w-40 truncate")
-                        ui.label(f"{streams} streams").classes("opacity-60 ml-auto")
-                    with ui.link(target=link, new_tab=True).classes("no-underline").style('color:white'):
-                        ui.button("Go To Spotify", color="#1DB954")
+                info = artist_info[artist]
+                result_card(i, artist, streams, uri_to_link(info["uri"]), image=info["image"],
+                            round_image=True)
     # --- SONGS MODE ---
     elif RESULT_TYPE == "songs":
         album_covers = []
@@ -243,18 +203,7 @@ async def results_page():
             link = uri_to_link(uri)
             if cover_url:
                 album_covers.append(cover_url)
-            with ui.card().classes(
-                    "w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] hover:bg-[#1DB95422] transition"
-            ):
-                with ui.row().classes("items-center gap-4 w-full"):
-                    if cover_url:
-                        ui.image(cover_url).classes("w-14 h-14 rounded")
-                    ui.label(str(i)).classes("text-xl font-bold text-[#1DB954] w-8 text-center")
-                    ui.label(song).classes("font-bold text-[#1DB954] w-40 truncate")
-                    ui.label(artist).classes("opacity-80 w-32 truncate")
-                    ui.label(f"{streams} streams").classes("opacity-60 ml-auto")
-                with ui.link(target=link,new_tab=True).classes("no-underline").style('color:white'):
-                    ui.button("Go To Spotify",color="#1DB954",)
+            result_card(i, song, streams, link, image=cover_url, subtitle=artist)
         with ui.dialog() as dialog, ui.card().style('width: 600px; max-width: none'):
             ui.label("Generated Collage")
             collage = ui.image().classes("w-full")
@@ -281,20 +230,7 @@ async def results_page():
     elif RESULT_TYPE == "albums":
         for i, ((album, artist, uri), streams) in enumerate(RESULT_DATA, start=1):
             album_link = uri_to_link(get_album_uri_from_track(uri))
-            cover_url = get_album_cover(uri)
-
-            with ui.card().classes(
-                    "w-1/2 bg-[#121212] text-white mb-3 p-3 border border-[#1DB95433] hover:bg-[#1DB95422] transition"
-            ):
-                with ui.row().classes("items-center gap-4 w-full"):
-                    if cover_url:
-                        ui.image(cover_url).classes("w-14 h-14 rounded")
-                    ui.label(str(i)).classes("text-xl font-bold text-[#1DB954] w-8 text-center")
-                    ui.label(album).classes("font-bold text-[#1DB954] w-40 truncate")
-                    ui.label(artist).classes("opacity-80 w-32 truncate")
-                    ui.label(f"{streams} streams").classes("opacity-60 ml-auto")
-                with ui.link(target=album_link,new_tab=True).classes("no-underline").style('color:white'):
-                    ui.button("Go To Spotify",color="#1DB954",)
+            result_card(i, album, streams, album_link, image=get_album_cover(uri), subtitle=artist)
     ui.button("Back", on_click=lambda: ui.navigate.to('/'), color="#1DB954")
 
 

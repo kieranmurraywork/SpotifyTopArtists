@@ -1,8 +1,10 @@
 import os
 import secrets
+import tempfile
 
 from nicegui import app, run, ui
 
+import export_upload
 import results
 import share_image
 import SpotifyStreamingHistory
@@ -13,11 +15,20 @@ from results import LOOKUP_ERRORS
 from spotify_lookup import artist_details, track_details, uri_to_link
 from SpotifyStreamingHistory import available_years
 
-# Years offered in the dropdown, taken from the history files (includes the latest year)
-YEARS = available_years()
-# Load the history once at startup; each "Read in Streams" click then reuses it from memory.
-# Artist names, most played first, for the "Ignore artists" box.
-ARTISTS = SpotifyStreamingHistory.load_history()["artist"].value_counts().index.tolist()
+# Artist names, most played first, for the "Ignore artists" box. Rebuilt only when the
+# history changes (load_history returns the same object until then), so an upload
+# shows up without a restart and page loads stay fast.
+_artists_cache = {"history": None, "names": []}
+
+
+def current_artists():
+    history = SpotifyStreamingHistory.load_history()
+    if _artists_cache["history"] is not history:
+        _artists_cache["names"] = history["artist"].value_counts().index.tolist()
+        _artists_cache["history"] = history
+    return _artists_cache["names"]
+
+
 # Each browser keeps its own results in app.storage.user, so two people using
 # the app at once don't overwrite each other's results.
 # Spotify API Client initilisation
@@ -87,15 +98,57 @@ def collage_button(covers, what):
     button = ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
 
 
+def upload_control(go_to):
+    """A zip upload box for the Spotify export. On success the history is rebuilt (in a
+    worker thread) and the browser goes to `go_to`, so years and artists are fresh."""
+    async def handle_upload(event):
+        notice = ui.notification("Unpacking your export…", spinner=True, timeout=None, type="ongoing")
+        handle, zip_path = tempfile.mkstemp(suffix=".zip")
+        os.close(handle)
+        try:
+            await event.file.save(zip_path)  # to disk: exports can be hundreds of MB
+            count = await run.io_bound(export_upload.extract_history_zip, zip_path,
+                                       SpotifyStreamingHistory.HISTORY_BASE_DIR)
+            notice.message = "Reading your history…"
+            await run.io_bound(SpotifyStreamingHistory.load_history)  # builds the cache now
+        except (ValueError, OSError) as error:  # not a zip, no history files, or unreadable JSON
+            notice.dismiss()
+            ui.notify(f"Upload failed: {error}", type="negative", multi_line=True)
+            return
+        finally:
+            os.unlink(zip_path)
+            upload.reset()
+        notice.dismiss()
+        ui.notify(f"Export loaded: {count} history files.", type="positive")
+        ui.navigate.to(go_to)
+
+    upload = ui.upload(label="Upload your Spotify export (.zip)", auto_upload=True, max_files=1,
+                       max_file_size=1_000_000_000, on_upload=handle_upload
+                       ).props('accept=".zip"').classes("w-72")
+    return upload
+
+
 # Homepage initialisation and design creation
 @ui.page('/')
 def home_page(start: bool = False):
     """start=True (Back from results, /?start=true) skips the welcome screen."""
     # Choices from the last run in this browser, so Back keeps them. Values no longer
     # offered (e.g. a year gone from the export) are dropped.
+    if not SpotifyStreamingHistory.has_history():
+        # First run: no export yet, so offer the upload instead of the form
+        with ui.column().classes("items-center justify-center w-full mt-16 gap-4"):
+            ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
+            ui.label("Upload your Spotify data export to get started.").classes("opacity-80")
+            upload_control("/")
+            with ui.column().classes("items-center gap-0 opacity-70 text-sm text-center max-w-md"):
+                ui.label("Don't have it yet? On spotify.com open Account > Privacy settings, "
+                         "tick 'Extended streaming history' and request the data.")
+                ui.label("Spotify emails a zip link in a few days; upload that zip here.")
+        return
     saved = app.storage.user.get("form", {})
     data_types = ["Albums", "Artists", "Songs"]
-    year_options = YEARS + ["all"]
+    year_options = available_years() + ["all"]
+    ARTISTS = current_artists()
     #Start page initialisation
     def start_app():
         welcome.classes(add="opacity-0")
@@ -190,6 +243,8 @@ def home_page(start: bool = False):
             read_button = ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
             ui.button("When did I first play…?", on_click=lambda: ui.navigate.to('/first-played'),
                       color="#1DB954").props("flat")
+            with ui.expansion("Upload a new export", icon="upload_file").classes("w-64 mt-2"):
+                upload_control("/?start=true")
 # Results page initialisation
 @ui.page('/results')
 async def results_page():

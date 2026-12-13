@@ -15,25 +15,33 @@ from matplotlib import pyplot as plt
 
 from main import (average_image, cover_to_rgb, create_playlist, create_spotify_client,
                   download_covers, url_to_image)
-from recent_plays import read_recent, recent_signature, recent_years
+from recent_plays import RECENT_FILE, read_recent, recent_signature, recent_years
 from spotify_lookup import track_details
 
 # Every folder whose name starts with this is read, so a second export
 # (e.g. "Spotify Extended Streaming History 2") is included automatically.
 HISTORY_DIR_PREFIX = "Spotify Extended Streaming History"
+# Where the export folders (and the cache) live. SPOTIFY_HISTORY_DIR lets a test copy of
+# the app use its own empty folder, with its own cache and no real recent plays.
+HISTORY_BASE_DIR = os.getenv("SPOTIFY_HISTORY_DIR", ".")
 # Spotify only counts a play as a stream once it passes 30 seconds.
 MIN_STREAM_MS = 30_000
 # Cleaned streams are saved here after the first load, so later runs skip the JSON.
-CACHE_FILE = "history_cache.parquet"
-CACHE_INFO_FILE = "history_cache.json"
+_USING_DEFAULT_DIR = HISTORY_BASE_DIR == "."
+CACHE_FILE = os.path.join(HISTORY_BASE_DIR, "history_cache.parquet")
+CACHE_INFO_FILE = os.path.join(HISTORY_BASE_DIR, "history_cache.json")
+# Recent API plays are merged only for the real (default) folder.
+# (no argument = the default recent_plays.parquet).
+RECENT_ARGS = () if _USING_DEFAULT_DIR else (os.path.join(HISTORY_BASE_DIR, RECENT_FILE),)
 # Bump this whenever the cleaning rules in _parse_history change, to force a rebuild.
-CACHE_VERSION = 2  # 2: keeps ms_played for the listening-hours stat
+CACHE_VERSION = 3  # 2: keeps ms_played for the listening-hours stat; 3: drops exact duplicates
 STREAM_COLUMNS = ["ts", "song", "album", "artist", "uri", "ms_played"]
 
 
 def history_files():
     """All audio and video streaming-history JSON files, across every export folder."""
-    files = glob.glob(os.path.join(f"{HISTORY_DIR_PREFIX}*", "Streaming_History_*.json"))
+    files = glob.glob(os.path.join(glob.escape(HISTORY_BASE_DIR), f"{HISTORY_DIR_PREFIX}*",
+                                   "Streaming_History_*.json"))
     return sorted(f for f in files if os.path.basename(f).startswith(("Streaming_History_Audio",
                                                                        "Streaming_History_Video")))
 
@@ -41,7 +49,7 @@ def history_files():
 def available_years():
     """Years that appear in the history file names, e.g. [2013, 2014, ..., 2026],
     plus any year only seen in the recent plays."""
-    years = set(recent_years())
+    years = set(recent_years(*RECENT_ARGS))
     for path in history_files():
         for part in os.path.basename(path).removesuffix(".json").split("_"):
             # handles both "..._2018.json" and "..._2018-2020_1.json"
@@ -49,6 +57,11 @@ def available_years():
                 if len(piece) == 4 and piece.isdigit():
                     years.add(int(piece))
     return sorted(years)
+
+
+def has_history():
+    """True if there is at least one history file to read."""
+    return bool(history_files())
 
 
 def summary_stats(history=None):
@@ -80,8 +93,10 @@ def _parse_history(files):
     """Parse the raw export into a DataFrame of counted streams, oldest first.
 
     Plays shorter than 30 seconds, podcasts, audiobooks and unknown tracks are dropped.
+    Exact duplicate records (same ts, song, artist, album and uri) are counted once, so
+    two exports covering the same period don't double the streams.
     """
-    records = []
+    records = {}
     for path in files:
         for stream in _read_json(path):
             song = stream.get("master_metadata_track_name")
@@ -92,9 +107,9 @@ def _parse_history(files):
             ms_played = stream.get("ms_played") or 0
             if ms_played < MIN_STREAM_MS:
                 continue  # skipped before it counted as a stream
-            records.append((stream["ts"], song, album, artist, stream.get("spotify_track_uri"),
-                            ms_played))
-    records.sort()  # timestamps are ISO 8601, so text order is time order
+            uri = stream.get("spotify_track_uri")
+            records.setdefault((stream["ts"], song, album, artist, uri), ms_played)
+    records = sorted((*key, ms) for key, ms in records.items())  # timestamps are ISO 8601, so text order is time order
     return pd.DataFrame.from_records(records, columns=STREAM_COLUMNS)
 
 
@@ -117,7 +132,7 @@ def _merge_recent(history):
 
     A recent play is dropped if its ts is already in the export, or is not newer than the
     export's newest ts (the two sources overlap for the days the export covers)."""
-    recent = read_recent()
+    recent = read_recent(*RECENT_ARGS)
     if recent.empty:
         return history
     recent = recent[~recent["ts"].isin(history["ts"])]
@@ -143,7 +158,7 @@ def load_history():
             "Extract your Spotify data export into this directory first."
         )
     signature = _history_signature(files)
-    memory_key = (signature, recent_signature())  # changes when recent_plays.parquet changes
+    memory_key = (signature, recent_signature(*RECENT_ARGS))  # changes when recent_plays.parquet changes
     if _loaded["signature"] == memory_key:
         return _loaded["history"]
 

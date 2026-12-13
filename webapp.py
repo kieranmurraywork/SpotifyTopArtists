@@ -20,6 +20,8 @@ sp = SpotifyStreamingHistory.create_spotify_client()
 # What a Spotify/network call can raise: API errors, and connection or download
 # problems (requests and urllib errors are OSErrors).
 LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
+# Largest top-N list the form allows
+MAX_RANGE = 100
 
 
 def build_results(type_, year, range_, playlist):
@@ -107,12 +109,10 @@ def home_page():
         type_ = dataOption.value
         year = yearOption.value
         playlist = playlistOption.value
-        try:
-            range_ = int(rangeOption.value)
-        except (TypeError, ValueError):
-            range_ = 0
-        if not type_ or year is None or range_ < 1:
-            ui.notify("Choose a data type and year, and enter a range of 1 or more.", type="warning")
+        # ui.number gives a float, or None when the box is empty
+        range_ = int(rangeOption.value) if rangeOption.value is not None else 0
+        if not type_ or year is None or not 1 <= range_ <= MAX_RANGE:
+            ui.notify(f"Choose a data type and year, and a range from 1 to {MAX_RANGE}.", type="warning")
             return
 
         try:
@@ -148,7 +148,9 @@ def home_page():
         with ui.column().classes("items-center w-full"):
             dataOption = ui.select(["Albums", "Artists", "Songs"], label="Data Type").classes("w-64")
             yearOption = ui.select(YEARS + ["all"], label="Year").classes("w-64")
-            rangeOption = ui.input(label="Range", placeholder="Enter a number").classes("w-64")
+            # precision=0 keeps it a whole number; min/max clamp it when the box loses focus
+            rangeOption = ui.number(label="Range", value=10, min=1, max=MAX_RANGE, step=1,
+                                    precision=0).classes("w-64")
             playlistOption = ui.checkbox("Create a Playlist?",value=False).classes("w-64")
 
             ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")

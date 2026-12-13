@@ -87,6 +87,38 @@ def result_card(rank, title, streams, link, image=None, subtitle=None, round_ima
             ui.button("Go To Spotify", color="#1DB954")
 
 
+def get_collage(covers):
+    """Average of the given cover URLs, as a PIL image for display in the browser."""
+    return average_image([cover_to_rgb(img) for img in download_covers(covers)])
+
+
+def collage_button(covers, what):
+    """A Generate Collage button and its dialog, for the given cover URLs.
+    what: "songs" or "albums", for the message when there are no covers."""
+    with ui.dialog() as dialog, ui.card().style('width: 600px; max-width: none'):
+        ui.label("Generated Collage")
+        collage = ui.image().classes("w-full")
+
+    async def show_collage():
+        # Built only when asked for, and shown in the browser rather than on the server
+        if not covers:
+            ui.notify(f"None of these {what} have cover art.", type="warning")
+            return
+        button.props("loading")
+        try:
+            # downloading the covers is slow, so it runs in a worker thread
+            image = await run.io_bound(get_collage, covers)
+        except LOOKUP_ERRORS as error:
+            ui.notify(f"Couldn't build the collage: {error}", type="negative", multi_line=True)
+            return
+        finally:
+            button.props(remove="loading")
+        collage.set_source(image)
+        dialog.open()
+
+    button = ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
+
+
 # Homepage initialisation and design creation
 @ui.page('/')
 def home_page(start: bool = False):
@@ -226,9 +258,6 @@ async def results_page():
     def get_album_uri_from_track(track_uri):
         return tracks.get(track_uri, {}).get("album_uri")
 
-    def get_collage(covers):
-        """Average of the given cover URLs, as a PIL image for display in the browser."""
-        return average_image([cover_to_rgb(img) for img in download_covers(covers)])
     links = []  # each entry's Spotify link, for the CSV download
     # --- ARTISTS MODE ---
     if RESULT_TYPE == "artists":
@@ -248,34 +277,18 @@ async def results_page():
                 album_covers.append(cover_url)
             links.append(link)
             result_card(i, song, streams, link, image=cover_url, subtitle=artist)
-        with ui.dialog() as dialog, ui.card().style('width: 600px; max-width: none'):
-            ui.label("Generated Collage")
-            collage = ui.image().classes("w-full")
-
-        async def show_collage():
-            # Built only when asked for, and shown in the browser rather than on the server
-            if not album_covers:
-                ui.notify("None of these songs have cover art.", type="warning")
-                return
-            collage_button.props("loading")
-            try:
-                # downloading the covers is slow, so it runs in a worker thread
-                image = await run.io_bound(get_collage, album_covers)
-            except LOOKUP_ERRORS as error:
-                ui.notify(f"Couldn't build the collage: {error}", type="negative", multi_line=True)
-                return
-            finally:
-                collage_button.props(remove="loading")
-            collage.set_source(image)
-            dialog.open()
-
-        collage_button = ui.button("Generate Collage", on_click=show_collage, color="#1DB954")
+        collage_button(album_covers, "songs")
     # --- ALBUMS MODE ---
     elif RESULT_TYPE == "albums":
+        album_covers = []
         for i, ((album, artist, uri), streams) in enumerate(RESULT_DATA, start=1):
             album_link = uri_to_link(get_album_uri_from_track(uri))
             links.append(album_link)
-            result_card(i, album, streams, album_link, image=get_album_cover(uri), subtitle=artist)
+            cover_url = get_album_cover(uri)
+            if cover_url:
+                album_covers.append(cover_url)
+            result_card(i, album, streams, album_link, image=cover_url, subtitle=artist)
+        collage_button(album_covers, "albums")
     def download_csv():
         year = app.storage.user.get("form", {}).get("year", "")
         ui.download.content(results_to_csv(RESULT_TYPE, RESULT_DATA, links),

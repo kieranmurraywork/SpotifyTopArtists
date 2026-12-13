@@ -251,26 +251,33 @@ def firstTimePlayed(streams, song, artist):
 
 
 def first_plays(query, limit=10):
-    """Search the whole history for songs whose title or artist contains query
-    (case-insensitive). Returns [(song, artist, first played datetime, plays)],
+    """Search the whole history for songs. Every word of the query must appear in the
+    song title or the artist name (case-insensitive, in any order), so
+    "august taylor swift" finds august by Taylor Swift.
+
+    Returns [(song, artist, first played datetime, plays, track uri or None)],
     most played first, at most `limit` of them; [] for a blank query or no match.
+    The URI is the most recent one seen for that song.
     """
-    query = query.strip().casefold()
-    if not query:
+    words = query.casefold().split()
+    if not words:
         return []
     history = load_history()
-    mask = (history["song"].str.casefold().str.contains(query, regex=False)
-            | history["artist"].str.casefold().str.contains(query, regex=False))
+    text = (history["song"] + " " + history["artist"]).str.casefold()
+    mask = pd.Series(True, index=history.index)
+    for word in words:
+        mask &= text.str.contains(word, regex=False)
     matches = history[mask]
     if matches.empty:
         return []
-    # timestamps are ISO 8601 text, so the smallest is the earliest
-    grouped = (matches.groupby(["song", "artist"], sort=False)["ts"]
-               .agg(first="min", plays="count")
+    # timestamps are ISO 8601 text, so the smallest is the earliest; history is oldest
+    # first, so "last" is the newest URI ("last" skips missing values)
+    grouped = (matches.groupby(["song", "artist"], sort=False)
+               .agg(first=("ts", "min"), plays=("ts", "count"), uri=("uri", "last"))
                .sort_values("plays", ascending=False, kind="stable")
                .head(limit))
-    return [(song, artist, parse(first), int(plays))
-            for (song, artist), first, plays in grouped.itertuples(name=None)]
+    return [(name, by, parse(first), int(plays), None if pd.isna(uri) else uri)
+            for (name, by), first, plays, uri in grouped.itertuples(name=None)]
 
 
 def main():

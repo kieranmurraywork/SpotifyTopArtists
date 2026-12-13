@@ -77,15 +77,26 @@ def test_first_time_played(fake_history):
     assert firstTimePlayed(streams, "Nope", "Nobody") is None
 
 
-def test_first_plays_matches_song_or_artist(fake_history):
+def test_first_plays_one_word(fake_history):
     results = first_plays("song")
     # most played first: Song A (3), Song C (2), then Song B and Song D (1 each)
-    assert [(song, plays) for song, _, _, plays in results] == [
+    assert [(song, plays) for song, _, _, plays, _ in results] == [
         ("Song A", 3), ("Song C", 2), ("Song B", 1), ("Song D", 1)]
     first = results[0][2]
     assert first.isoformat().startswith("2023-05-01T10:00:00")
 
-    assert [song for song, *_ in first_plays("ARTIST 2")] == ["Song C"]
+
+def test_first_plays_song_and_artist_words_any_order(fake_history):
+    assert [song for song, *_ in first_plays("song d artist 3")] == ["Song D"]
+    assert [song for song, *_ in first_plays("ARTIST 2 song")] == ["Song C"]
+    assert [song for song, *_ in first_plays("artist 2")] == ["Song C"]
+    assert first_plays("song c artist 1") == []  # every word must match
+
+
+def test_first_plays_returns_newest_uri(fake_history):
+    by_song = {song: uri for song, _, _, _, uri in first_plays("song")}
+    assert by_song["Song A"] == "spotify:track:a2"  # newest of a, a, a2
+    assert by_song["Song C"] == "spotify:track:c"   # newest play has no URI, so the one before
 
 
 def test_first_plays_limit_and_no_match(fake_history):

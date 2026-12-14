@@ -113,6 +113,25 @@ def update_recent_plays(sp, path=RECENT_FILE):
     return len(new)
 
 
+RECENT_COVERS = 50  # look up covers for this many of the latest plays
+
+
+def add_recent_covers(sp, path=RECENT_FILE, n=RECENT_COVERS):
+    """Look up (and cache) the covers of the latest n recent plays, so the dashboard's
+    Recently played card can show them without calling Spotify. Songs already cached
+    cost nothing. Returns how many songs were looked up."""
+    import spotify_lookup
+
+    saved = read_recent(path)
+    if saved.empty:
+        return 0
+    uris = [uri for uri in saved.sort_values("ts")["uri"].tail(n) if isinstance(uri, str) and uri]
+    missing = [uri for uri in dict.fromkeys(uris) if uri not in spotify_lookup.cached_track_covers(uris)]
+    if missing:
+        spotify_lookup.track_details(sp, missing)
+    return len(missing)
+
+
 def saved_login_client():
     """A Spotify client from the saved login (.cache), or None if there is no valid one.
 
@@ -142,6 +161,10 @@ def run_scheduled(get_client=saved_login_client, path=RECENT_FILE):
     except Exception as error:  # noqa: BLE001 - keep the job alive and leave the reason in the log
         log(f"Import failed: {type(error).__name__}: {error}")
         return 1
+    try:  # the plays are saved; a cover problem only means grey squares until next time
+        log(f"Looked up {add_recent_covers(client, path)} covers.")
+    except Exception as error:  # noqa: BLE001
+        log(f"Cover lookup failed: {type(error).__name__}: {error}")
     return 0
 
 
@@ -152,4 +175,6 @@ if __name__ == "__main__":
         sys.exit(run_scheduled())
     from main import create_spotify_client
 
-    print(f"Added {update_recent_plays(create_spotify_client())} new plays.")
+    client = create_spotify_client()
+    print(f"Added {update_recent_plays(client)} new plays.")
+    print(f"Looked up {add_recent_covers(client)} covers.")

@@ -8,6 +8,7 @@ round trip of ~100-200 ms. Here:
     so a song or artist is only ever looked up once.
 """
 import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -21,11 +22,20 @@ ARTIST_CACHE_VERSION = 2
 
 _lock = threading.Lock()
 _cache = None  # {"tracks": {uri: {...}}, "artists": {name: {...}}, "artists_version": int}
+_cache_mtime = None  # the file's mtime when this process last read or wrote it
+
+
+def _file_mtime():
+    try:
+        return os.stat(LOOKUP_CACHE_FILE).st_mtime
+    except OSError:
+        return None
 
 
 def _load_cache():
-    global _cache
+    global _cache, _cache_mtime
     if _cache is None:
+        _cache_mtime = _file_mtime()
         try:
             with open(LOOKUP_CACHE_FILE, encoding="utf-8") as f:
                 _cache = json.load(f)
@@ -39,23 +49,42 @@ def _load_cache():
     return _cache
 
 
-def _save_cache():
-    """Write the cache, keeping entries another process (e.g. the CLI while the web
-    app is running) saved since we loaded it, so neither overwrites the other."""
+def _merge_from_disk():
+    """Add entries another process saved (e.g. the hourly import while the web app is
+    running) to the in-memory cache; ours win where both have one."""
     try:
         with open(LOOKUP_CACHE_FILE, encoding="utf-8") as f:
             on_disk = json.load(f)
-        sections = ["tracks"]
-        if on_disk.get("artists_version") == ARTIST_CACHE_VERSION:
-            sections.append("artists")  # don't bring back artists matched the old way
-        for section in sections:
-            for key, value in on_disk.get(section, {}).items():
-                _cache[section].setdefault(key, value)
     except (OSError, ValueError):
-        pass  # nothing saved yet, or unreadable: just write ours
+        return  # nothing saved yet, or unreadable
+    sections = ["tracks"]
+    if on_disk.get("artists_version") == ARTIST_CACHE_VERSION:
+        sections.append("artists")  # don't bring back artists matched the old way
+    for section in sections:
+        for key, value in on_disk.get(section, {}).items():
+            _cache[section].setdefault(key, value)
+
+
+def _pick_up_other_writes():
+    """Reload new entries if another process changed the cache file since we last read it
+    (a cheap stat when nothing changed). Call with _lock held."""
+    global _cache_mtime
+    _load_cache()
+    mtime = _file_mtime()
+    if mtime is not None and mtime != _cache_mtime:
+        _merge_from_disk()
+        _cache_mtime = mtime
+
+
+def _save_cache():
+    """Write the cache, keeping entries another process (e.g. the CLI while the web
+    app is running) saved since we loaded it, so neither overwrites the other."""
+    global _cache_mtime
+    _merge_from_disk()
     try:
         with open(LOOKUP_CACHE_FILE, "w", encoding="utf-8") as f:
             json.dump(_cache, f)
+        _cache_mtime = _file_mtime()
     except OSError as error:
         print(f"Couldn't save {LOOKUP_CACHE_FILE}: {error}")
 
@@ -133,6 +162,7 @@ def cached_track_covers(uris):
     """{track uri: cover url} for the URIs already in the cache (never calls Spotify;
     URIs not cached, or without a cover, are left out)."""
     with _lock:
+        _pick_up_other_writes()
         cache = _load_cache()["tracks"]
         return {uri: cache[uri]["cover"] for uri in uris
                 if uri in cache and cache[uri].get("cover")}
@@ -141,6 +171,7 @@ def cached_track_covers(uris):
 def cached_artist_images(names):
     """{artist name: photo url} for the artists already in the cache (never calls Spotify)."""
     with _lock:
+        _pick_up_other_writes()
         cache = _load_cache()["artists"]
         return {name: cache[name]["image"] for name in names
                 if name in cache and cache[name].get("image")}

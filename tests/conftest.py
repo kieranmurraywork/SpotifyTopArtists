@@ -27,3 +27,12 @@ def fake_history(monkeypatch):
     history = pd.DataFrame.from_records(FAKE_STREAMS, columns=SpotifyStreamingHistory.STREAM_COLUMNS)
     monkeypatch.setattr(SpotifyStreamingHistory, "load_history", lambda: history)
     return history
+
+
+@pytest.fixture(autouse=True)
+def isolated_lookup_cache(tmp_path, monkeypatch):
+    """No test reads or writes the real spotify_lookup_cache.json."""
+    import spotify_lookup
+    monkeypatch.setattr(spotify_lookup, "LOOKUP_CACHE_FILE", str(tmp_path / "lookup_cache.json"))
+    monkeypatch.setattr(spotify_lookup, "_cache", None)
+    monkeypatch.setattr(spotify_lookup, "_cache_mtime", None)

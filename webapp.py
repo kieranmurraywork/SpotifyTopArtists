@@ -119,7 +119,8 @@ def upload_control(go_to):
             os.unlink(zip_path)
             upload.reset()
         notice.dismiss()
-        ui.notify(f"Export loaded: {count} history files.", type="positive")
+        # Shown by the page we go to (a notify here would vanish with the navigation)
+        app.storage.user["flash"] = f"Export loaded: {count} history file{'s' if count != 1 else ''}."
         ui.navigate.to(go_to)
 
     upload = ui.upload(label="Upload your Spotify export (.zip)", auto_upload=True, max_files=1,
@@ -128,10 +129,18 @@ def upload_control(go_to):
     return upload
 
 
+def show_flash():
+    """Show (once) a message left for this page, e.g. after an upload."""
+    message = app.storage.user.pop("flash", None)
+    if message:
+        ui.notify(message, type="positive", timeout=6000)
+
+
 # Homepage initialisation and design creation
 @ui.page('/')
 def home_page(start: bool = False):
     """start=True (Back from results, /?start=true) skips the welcome screen."""
+    show_flash()
     # Choices from the last run in this browser, so Back keeps them. Values no longer
     # offered (e.g. a year gone from the export) are dropped.
     if not SpotifyStreamingHistory.has_history():

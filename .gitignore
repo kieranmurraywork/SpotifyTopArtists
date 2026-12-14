@@ -17,5 +17,22 @@ gridnew.jpg
 image.gif
 movie.mp4
 **Top Song**
+
+# Personal Spotify data exports (listening history)
+Spotify Extended Streaming History*/
+Spotify Account Data*/
+my_spotify_data*.zip
+*.zip
+
+# Generated videos and animations
+*.mp4
+*.gif
+
+# IDE and OS files
+.idea/
+.DS_Store
 recent_plays.parquet
 launchd/recent_plays.log
+
+# Scrum board (sprint notes include personal listening stats)
+.scrum/

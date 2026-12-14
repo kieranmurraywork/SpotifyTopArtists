@@ -3,6 +3,11 @@
 `history` is the load_history() DataFrame (ts, song, album, artist, uri, ms_played).
 `year` is an int, a year string, or "all".
 """
+from collections import Counter
+from datetime import timedelta
+
+import pandas as pd
+
 import SpotifyStreamingHistory
 
 
@@ -20,3 +25,77 @@ def headline(history, year):
     """{"streams", "hours", "artists"} for the year (or everything for "all")."""
     stats = SpotifyStreamingHistory.summary_stats(year_slice(history, year))
     return {"streams": stats["streams"], "hours": stats["hours"], "artists": stats["artists"]}
+
+
+def _latest_uri_map(history, column):
+    """{(name, artist): the most recent track uri} (skipping missing uris), like topSongs.
+    `column` is "song" or "album"."""
+    uri_map = {}
+    for name, artist, uri in zip(history[column], history["artist"], history["uri"]):
+        if isinstance(uri, str) and uri:
+            uri_map[(name, artist)] = uri
+    return uri_map
+
+
+def top_items(history, kind, year, n=5):
+    """The top n of "artists", "songs" or "albums" for the year, counted exactly like the
+    top-list form (topArtists/topSongs/topAlbum): artists by name, songs by (song, artist),
+    albums by (album, artist). Ties keep the order each item first appeared (oldest first),
+    as the form does. Returns [{"title", "subtitle", "count", "uri"}], uri = the most
+    recent track uri seen for it (None for artists or when there is none)."""
+    data = year_slice(history, year)
+    if kind == "artists":
+        counts = Counter(data["artist"].tolist()).most_common(n)
+        return [{"title": artist, "subtitle": None, "count": count, "uri": None}
+                for artist, count in counts]
+    column = {"songs": "song", "albums": "album"}[kind]
+    uri_map = _latest_uri_map(data, column)
+    counts = Counter(zip(data[column].tolist(), data["artist"].tolist())).most_common(n)
+    return [{"title": title, "subtitle": artist, "count": count, "uri": uri_map.get((title, artist))}
+            for (title, artist), count in counts]
+
+
+UK_TZ = "Europe/London"
+
+
+def _uk_days(data):
+    """The streams' UK local dates (BST in summer), as a Series of datetime.date."""
+    stamps = pd.to_datetime(data["ts"], utc=True).dt.tz_convert(UK_TZ)
+    return stamps.dt.date
+
+
+def longest_streak(days):
+    """(start, end, length) of the longest run of consecutive dates in `days` (any
+    iterable of dates, repeats allowed), or None. The earliest run wins a tie."""
+    ordered = sorted(set(days))
+    best = None
+    run_start = previous = None
+    for day in ordered:
+        if previous is not None and day - previous == timedelta(days=1):
+            length = (day - run_start).days + 1
+        else:
+            run_start, length = day, 1
+        if best is None or length > best[2]:
+            best = (run_start, day, length)
+        previous = day
+    return best
+
+
+def records(history, year):
+    """Records for the year (UK local dates; the year itself is the UTC year, like the
+    form): {"busiest_day": (date, streams), "streak": (start, end, days),
+    "song_day": (song, artist, date, plays)}. Each is None when there are no streams.
+    Ties go to the earliest date."""
+    data = year_slice(history, year)
+    if data.empty:
+        return {"busiest_day": None, "streak": None, "song_day": None}
+    days = _uk_days(data)
+    per_day = days.value_counts().sort_index()
+    busiest = per_day.idxmax()  # first (earliest) maximum
+    keyed = pd.DataFrame({"day": days.values, "song": data["song"].values,
+                          "artist": data["artist"].values})
+    per_song = keyed.groupby(["day", "song", "artist"]).size()  # sorted by day
+    (day, song, artist), plays = per_song.idxmax(), int(per_song.max())
+    return {"busiest_day": (busiest, int(per_day.max())),
+            "streak": longest_streak(per_day.index),
+            "song_day": (song, artist, day, plays)}

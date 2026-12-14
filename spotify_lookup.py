@@ -127,3 +127,20 @@ def artist_details(sp, names):
             cache.update(found)
             _save_cache()
     return {name: cache[name] for name in wanted}
+
+
+def cached_track_covers(uris):
+    """{track uri: cover url} for the URIs already in the cache (never calls Spotify;
+    URIs not cached, or without a cover, are left out)."""
+    with _lock:
+        cache = _load_cache()["tracks"]
+        return {uri: cache[uri]["cover"] for uri in uris
+                if uri in cache and cache[uri].get("cover")}
+
+
+def cached_artist_images(names):
+    """{artist name: photo url} for the artists already in the cache (never calls Spotify)."""
+    with _lock:
+        cache = _load_cache()["artists"]
+        return {name: cache[name]["image"] for name in names
+                if name in cache and cache[name].get("image")}

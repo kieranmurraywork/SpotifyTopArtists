@@ -12,7 +12,7 @@ import SpotifyStreamingHistory
 from charts import streams_chart
 from export import results_to_csv
 from main import average_image, cover_to_rgb, download_covers, optional_spotify_client
-from results import LOOKUP_ERRORS
+from results import LOOKUP_ERRORS, spotify_error_message
 from spotify_lookup import artist_details, track_details, uri_to_link
 from SpotifyStreamingHistory import available_years
 
@@ -92,7 +92,7 @@ def collage_button(covers, what):
             # downloading the covers is slow, so it runs in a worker thread
             image = await run.io_bound(get_collage, covers)
         except LOOKUP_ERRORS as error:
-            ui.notify(f"Couldn't build the collage: {error}", type="negative", multi_line=True)
+            ui.notify(f"Couldn't build the collage: {spotify_error_message(error)}", type="negative", multi_line=True)
             return
         finally:
             button.props(remove="loading")
@@ -185,7 +185,7 @@ def home_page(start: bool = False):
             result_data, result_type, playlist_info = await run.io_bound(
                 results.build_results, sp, type_, year, range_, playlist, ignore, only_artist)
         except LOOKUP_ERRORS as error:  # tell the user instead of failing silently
-            ui.notify(f"Couldn't get your results: {error}", type="negative", multi_line=True)
+            ui.notify(f"Couldn't get your results: {spotify_error_message(error)}", type="negative", multi_line=True)
             return
         finally:
             read_button.props(remove="loading")
@@ -291,11 +291,12 @@ async def results_page():
             tracks = await run.io_bound(track_details, sp, [uri for ((_, _, uri), _) in RESULT_DATA])
         elif RESULT_TYPE == "artists":
             artist_info = await run.io_bound(artist_details, sp, [artist for (artist, _) in RESULT_DATA])
-    except LOOKUP_ERRORS as error:
-        loading.delete()
-        ui.notify(f"Couldn't load details from Spotify: {error}", type="negative", multi_line=True)
-        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
-        return
+    except LOOKUP_ERRORS as error:  # still show the list, just without covers or photos
+        tracks = {}
+        artist_info = {artist: {"image": None, "uri": None} for (artist, _) in RESULT_DATA
+                       } if RESULT_TYPE == "artists" else {}
+        ui.notify(f"Couldn't load covers from Spotify: {spotify_error_message(error)}",
+                  type="warning", multi_line=True, timeout=0, close_button=True)
     loading.delete()
 
     # Playlist made (or failed) on the form page: say so, with a link to open it

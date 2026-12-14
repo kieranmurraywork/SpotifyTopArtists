@@ -1,14 +1,26 @@
 """Work out a top list for the web app. Kept apart from webapp.py so tests can import it
 without starting NiceGUI or a Spotify client."""
 from spotipy import SpotifyException
+from spotipy.exceptions import SpotifyOauthError
 
 import SpotifyStreamingHistory
 from main import create_playlist
 from SpotifyStreamingHistory import topAlbum, topArtists, topSongs
 
-# What a Spotify/network call can raise: API errors, and connection or download
-# problems (requests and urllib errors are OSErrors).
-LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
+# What a Spotify/network call can raise: API errors, an expired or revoked login
+# (SpotifyOauthError is not a SpotifyException), and connection or download problems
+# (requests and urllib errors are OSErrors).
+LOOKUP_ERRORS = (SpotifyException, SpotifyOauthError, OSError, ValueError)
+
+RELOGIN_HINT = ("Your Spotify login has expired. Log in again by running "
+                "`uv run python recent_plays.py` in a terminal.")
+
+
+def spotify_error_message(error):
+    """What to tell the user about a failed Spotify call."""
+    if isinstance(error, SpotifyOauthError):
+        return RELOGIN_HINT
+    return str(error)
 
 
 def build_results(sp, type_, year, range_, playlist, ignore=(), only_artist=None):
@@ -39,7 +51,7 @@ def build_results(sp, type_, year, range_, playlist, ignore=(), only_artist=None
                 try:
                     playlist_info = {"url": create_playlist(sp, songuri, outputImage, range_, year)}
                 except LOOKUP_ERRORS as error:  # still show the results if the playlist fails
-                    playlist_info = {"error": str(error)}
+                    playlist_info = {"error": spotify_error_message(error)}
             return result_data, "songs", playlist_info
         case "Albums":
             return topAlbum(albums, range_, sp, plot=False), "albums", None

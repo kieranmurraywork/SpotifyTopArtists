@@ -52,6 +52,27 @@ def test_playlist_failure_still_returns_results(fake_history, monkeypatch):
     assert "Forbidden" in playlist["error"]
 
 
+def expired_login():
+    from spotipy.exceptions import SpotifyOauthError
+    return SpotifyOauthError("error: invalid_grant", error="invalid_grant")
+
+
+def test_expired_login_is_a_lookup_error_with_a_relogin_message():
+    error = expired_login()
+    assert isinstance(error, results.LOOKUP_ERRORS)
+    assert "recent_plays.py" in results.spotify_error_message(error)
+    assert results.spotify_error_message(OSError("no network")) == "no network"
+
+
+def test_playlist_with_expired_login_still_returns_results(fake_history, monkeypatch):
+    monkeypatch.setattr("SpotifyStreamingHistory.track_details", lambda sp, uris: {})
+    sp = fake_spotify()
+    sp.me.side_effect = expired_login()  # first Spotify call of the playlist
+    data, kind, playlist = results.build_results(sp, "Songs", "all", 5, True)
+    assert kind == "songs" and data
+    assert playlist["error"] == results.RELOGIN_HINT
+
+
 def test_albums(fake_history):
     sp = fake_spotify()
     data, kind, playlist = results.build_results(sp, "Albums", "all", 10, False)

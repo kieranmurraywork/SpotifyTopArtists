@@ -10,7 +10,8 @@ import numpy as np
 from dotenv import load_dotenv
 from matplotlib import pyplot as plt
 from PIL import Image
-from spotipy import Spotify, SpotifyException
+from spotipy import Spotify
+from spotipy.exceptions import SpotifyOauthError
 from spotipy.oauth2 import CacheFileHandler, SpotifyOAuth
 
 # One re-login is needed after "user-read-recently-played" was added (see recent_plays.py).
@@ -53,10 +54,11 @@ def create_spotify_client():
     try:
         auth.get_access_token()
         return Spotify(auth_manager=auth)
-    except SpotifyException as e:
-        if "invalid_grant" in str(e):
+    except SpotifyOauthError as e:  # what spotipy raises for a refused refresh token
+        if e.error == "invalid_grant" or "invalid_grant" in str(e):
             print("Refresh token expired — deleting cache and reauthenticating.")
-            os.remove(CACHE_PATH)
+            if os.path.exists(CACHE_PATH):
+                os.remove(CACHE_PATH)
             auth = spotify_auth()
             auth.get_access_token(as_dict=True)
             return Spotify(auth_manager=auth)

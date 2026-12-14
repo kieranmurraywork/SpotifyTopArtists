@@ -457,5 +457,6 @@ def first_played_page():
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env
 # to keep sessions across restarts; otherwise a new random secret is used each run.
 # PORT lets a second copy run alongside (e.g. for testing); default 8080.
+# show=False: starting the app (or a reload on save) never opens a browser tab.
 ui.run(title="Spotify Streaming History", favicon=Path(__file__).parent / "assets" / "Spotify Logo.png",
-       dark=True, port=int(os.getenv("PORT", "8080")), storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))
+       dark=True, show=False, port=int(os.getenv("PORT", "8080")), storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))

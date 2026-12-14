@@ -65,8 +65,9 @@ def result_card(rank, title, streams, link, image=None, subtitle=None, round_ima
                 if subtitle:
                     ui.label(subtitle).classes("opacity-80 truncate w-full md:w-32")
             ui.label(f"{streams} streams").classes("opacity-60 ml-auto shrink-0 whitespace-nowrap")
-        with ui.link(target=link, new_tab=True).classes("no-underline").style("color:white"):
-            ui.button("Go To Spotify", color="#1DB954")
+        if link and link != "#":  # no link (e.g. no Spotify login): no dead button
+            with ui.link(target=link, new_tab=True).classes("no-underline").style("color:white"):
+                ui.button("Go To Spotify", color="#1DB954")
 
 
 def get_collage(covers):

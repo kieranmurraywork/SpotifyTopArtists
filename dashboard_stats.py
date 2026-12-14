@@ -99,3 +99,28 @@ def records(history, year):
     return {"busiest_day": (busiest, int(per_day.max())),
             "streak": longest_streak(per_day.index),
             "song_day": (song, artist, day, plays)}
+
+
+def recent_items(history, n=10):
+    """The n most recent streams, newest first, over the whole history (export plus recent
+    plays; the year picker doesn't apply). Returns [{"song", "artist", "uri", "ts"}]."""
+    if history.empty:
+        return []
+    latest = history.loc[history["ts"].sort_values(kind="stable").index[-n:][::-1]]
+    return [{"song": song, "artist": artist, "uri": uri if isinstance(uri, str) and uri else None, "ts": ts}
+            for song, artist, uri, ts in zip(latest["song"], latest["artist"], latest["uri"], latest["ts"])]
+
+
+def when_label(ts, now=None):
+    """When a stream was played, in UK time: "Today 19:47", "Yesterday 08:10", else
+    "Sat 12 Dec 14:03" (with the year added when it isn't the current one)."""
+    played = pd.Timestamp(ts).tz_convert(UK_TZ) if pd.Timestamp(ts).tzinfo else \
+        pd.Timestamp(ts).tz_localize("UTC").tz_convert(UK_TZ)
+    now = (pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)).tz_convert(UK_TZ)
+    clock = f"{played:%H:%M}"
+    if played.date() == now.date():
+        return f"Today {clock}"
+    if played.date() == (now - timedelta(days=1)).date():
+        return f"Yesterday {clock}"
+    year = "" if played.year == now.year else f" {played.year}"
+    return f"{played:%a} {played.day} {played:%b}{year} {clock}"

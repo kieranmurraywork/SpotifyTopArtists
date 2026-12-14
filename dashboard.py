@@ -144,6 +144,9 @@ async def build_dashboard(upload_control):
                       color=GREEN).props("flat")
         containers = []
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-4 w-full"):
+            with ui.card().classes(SECTION_CLASSES + " md:col-span-2"):
+                ui.label("Recently played").classes("text-lg font-bold")
+                recent_container = ui.column().classes("w-full")
             for title, render in SECTIONS:
                 with ui.card().classes(SECTION_CLASSES):
                     ui.label(title).classes("text-lg font-bold")
@@ -179,4 +182,6 @@ async def build_dashboard(upload_control):
                     await result
 
     year_select.on_value_change(lambda event: show(event.value))
+    with recent_container:  # not tied to the year, so built once
+        await dashboard_tiles.render_recent(history)
     await show(year)

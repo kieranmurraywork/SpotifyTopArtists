@@ -27,6 +27,8 @@ Optional: a Spotify developer app adds cover art, artist photos, playlists and r
 
 Ask Claude about your listening
 -
+The dashboard also has an "Ask about my listening" box. It needs an Anthropic API key with credit: put `ANTHROPIC_API_KEY=...` in `.env`. Without a key the box is hidden and a hint shows instead. Your question and the numbers Claude looks up are sent to the Anthropic API.
+
 The app's numbers are available to Claude as MCP tools (summary, top artists/songs/albums, first played, plays per month, listening clock, records, find). They are read-only and answer from your local history. The dashboard's "Use with Claude" panel shows both setups below with this machine's paths filled in.
 
 Claude Code (needs the web app running; only this machine can connect):

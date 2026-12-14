@@ -142,6 +142,50 @@ async def run_tool(block, schemas):
     return {**result, "content": json.dumps(data)}
 
 
+SUGGESTED_QUESTIONS = (
+    "Who is my most played artist of all time?",
+    "Which year did I listen to the most?",
+    "What was my longest listening streak?",
+)
+
+
+def _year_words(year):
+    return "all time" if str(year).lower() == "all" else str(year)
+
+
+def describe_call(name, tool_input):
+    """A tool call in plain words, e.g. 'top artists 2019'."""
+    args = tool_input if isinstance(tool_input, dict) else {}
+    year = _year_words(args.get("year", "all"))
+    query = str(args.get("query", "")).strip()
+    if name == "summary":
+        return f"headline numbers, {year}"
+    if name == "top":
+        who = f" by {args['artist']}" if args.get("artist") else ""
+        return f"top {args.get('kind', 'items')}{who}, {year}"
+    if name == "first_played":
+        return f"when first played: {query}"
+    if name == "plays_per_month":
+        return f"plays per month, {year}"
+    if name == "listening_clock":
+        return f"listening clock, {year}"
+    if name == "records":
+        return f"records, {year}"
+    if name == "find":
+        return f"search: {query}"
+    return name.replace("_", " ")
+
+
+def looked_up(tools_used):
+    """'Looked up: ...' for a list of (name, input) calls (repeats dropped), or '' if none."""
+    seen = []
+    for name, tool_input in tools_used:
+        text = describe_call(name, tool_input)
+        if text not in seen:
+            seen.append(text)
+    return "Looked up: " + "; ".join(seen) if seen else ""
+
+
 # --- the loop ----------------------------------------------------------------------------
 
 @dataclass
@@ -156,27 +200,45 @@ def new_client():
     return anthropic.AsyncAnthropic()
 
 
-async def _create(client, messages, tools):
-    return await client.beta.messages.create(
-        model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT, tools=tools,
-        messages=messages, thinking={"type": "adaptive"}, output_config={"effort": "medium"},
-        betas=BETAS, fallbacks="default")
+MAX_JSON_RETRIES = 2
+
+
+async def _stream_turn(client, messages, tools, on_text):
+    """One model turn, streamed: text deltas go to `on_text` as they arrive; returns the final
+    message. Tool input that the SDK cannot parse at all raises ValueError from the stream
+    (eager input streaming); the turn is re-issued a couple of times before giving up."""
+    failures = 0
+    while True:
+        try:
+            async with client.beta.messages.stream(
+                    model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT, tools=tools,
+                    messages=messages, thinking={"type": "adaptive"},
+                    output_config={"effort": "medium"}, betas=BETAS, fallbacks="default") as stream:
+                async for event in stream:
+                    if event.type == "text" and on_text:
+                        on_text(event.text)
+                return await stream.get_final_message()
+        except ValueError:
+            failures += 1
+            if failures > MAX_JSON_RETRIES:
+                raise
 
 
 def _text_of(response):
     return "".join(block.text for block in response.content if block.type == "text").strip()
 
 
-async def ask(client, history, question):
+async def ask(client, history, question, on_text=None):
     """Answer `question`, appending the whole exchange to `history` (a list of messages) only
-    when it completes. Never raises for API errors: returns an Answer with ok=False."""
-    tools = tool_definitions()
+    when it completes. `on_text(delta)` is called with each piece of answer text as it streams.
+    Never raises for API errors: returns an Answer with ok=False."""
+    tools = tool_definitions(eager=True)
     schemas = {tool["name"]: tool for tool in tools}
     messages = list(history) + [{"role": "user", "content": question}]
     used, rounds = [], 0
     try:
         while True:
-            response = await _create(client, messages, tools)
+            response = await _stream_turn(client, messages, tools, on_text)
             # Check why it stopped before reading the content or running anything
             if response.stop_reason == "refusal":
                 return Answer(REFUSAL_MESSAGE, ok=False, tools_used=used)
@@ -200,12 +262,14 @@ async def ask(client, history, question):
     except anthropic.APIError as error:
         log.warning("Claude call failed: %r", error)
         return Answer(friendly_error(error), ok=False, tools_used=used)
+    except ValueError:  # tool input JSON that never parsed, even after retries
+        return Answer("Claude's reply got garbled. Please try again.", ok=False, tools_used=used)
 
 
 # --- per-browser conversations -----------------------------------------------------------
 
 class Conversation:
-    """One browser's chat: the API history plus what the page shows (list of (role, text, ok))."""
+    """One browser's chat: the API history plus what the page shows (list of (role, text, ok, looked_up))."""
 
     def __init__(self):
         self.history = []

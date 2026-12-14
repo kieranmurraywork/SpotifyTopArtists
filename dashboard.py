@@ -58,41 +58,56 @@ def chat_panel():
     conversation = listening_chat.conversation_for(app.storage.browser["id"])
     client = listening_chat.new_client()
 
-    def bubble(role, text, ok=True):
+    def bubble(role, text, ok=True, looked_up=""):
         mine = role == "user"
         with (ui.row().classes("w-full " + ("justify-end" if mine else "justify-start")),
-              ui.card().classes("max-w-[90%] " + ("bg-[#1DB95433]" if mine else "bg-[#1e1e1e]"))):
+              ui.card().classes("max-w-[90%] gap-1 " + ("bg-[#1DB95433]" if mine else "bg-[#1e1e1e]"))):
             label = ui.label(text).classes("whitespace-pre-wrap" + ("" if ok else " text-orange-300"))
-        return label
+            note = ui.label(looked_up).classes("text-xs opacity-60")
+            note.set_visibility(bool(looked_up))
+        return label, note
 
     busy = False
 
-    async def send():
+    async def send(question=None):
         nonlocal busy
-        question = box.value.strip()
+        question = (question or box.value).strip()
         if not question or busy:
             return
         box.value = ""
-        conversation.shown.append(("user", question, True))
-        with log:
-            bubble("user", question)
+        suggestions.set_visibility(False)
+        conversation.shown.append(("user", question, True, ""))
         busy = True
         send_button.props("loading")
         box.disable()
+        with log:
+            bubble("user", question)
+            label, note = bubble("assistant", "…")
+        streamed = []
+
+        def show_text(delta):
+            streamed.append(delta)
+            label.set_text("".join(streamed))
+
         try:
-            answer = await listening_chat.ask(client, conversation.history, question)
+            answer = await listening_chat.ask(client, conversation.history, question, on_text=show_text)
         finally:
             busy = False
             send_button.props(remove="loading")
             box.enable()
-        conversation.shown.append(("assistant", answer.text, answer.ok))
-        with log:
-            bubble("assistant", answer.text, answer.ok)
+        used = listening_chat.looked_up(answer.tools_used)
+        conversation.shown.append(("assistant", answer.text, answer.ok, used))
+        # The final text replaces anything streamed before a tool call; errors show in orange
+        label.set_text(answer.text)
+        label.classes(remove="text-orange-300", add="" if answer.ok else "text-orange-300")
+        note.set_text(used)
+        note.set_visibility(bool(used))
         box.run_method("focus")
 
     def clear():
         conversation.clear()
         log.clear()
+        suggestions.set_visibility(True)
 
     with ui.card().classes(SECTION_CLASSES):
         with ui.row().classes("w-full items-center justify-between"):
@@ -100,12 +115,16 @@ def chat_panel():
             ui.button("Clear", icon="delete_sweep", on_click=clear).props("flat dense")
         log = ui.column().classes("w-full gap-2")
         with log:
-            for role, text, ok in conversation.shown:
-                bubble(role, text, ok)
+            for role, text, ok, used in conversation.shown:
+                bubble(role, text, ok, used)
+        with ui.row().classes("w-full gap-2") as suggestions:
+            for suggestion in listening_chat.SUGGESTED_QUESTIONS:
+                ui.button(suggestion, on_click=lambda _, q=suggestion: send(q)).props("outline dense no-caps")
+        suggestions.set_visibility(not conversation.shown)
         with ui.row().classes("w-full items-center no-wrap"):
             box = ui.input(placeholder="Who was my top artist in 2019?").classes("grow").props("dark outlined dense")
-            box.on("keydown.enter", send)
-            send_button = ui.button("Ask", icon="send", on_click=send, color=GREEN)
+            box.on("keydown.enter", lambda: send())
+            send_button = ui.button("Ask", icon="send", on_click=lambda: send(), color=GREEN)
 
 
 async def build_dashboard(upload_control):

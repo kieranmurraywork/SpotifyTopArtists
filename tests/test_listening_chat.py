@@ -24,25 +24,49 @@ def reply(content, stop_reason="end_turn"):
     return SimpleNamespace(content=content, stop_reason=stop_reason)
 
 
+class FakeStream:
+    """What `client.beta.messages.stream(...)` returns: an async context manager that yields
+    one "text" event per text block, then hands back the final message."""
+
+    def __init__(self, item):
+        self.item = item
+
+    async def __aenter__(self):
+        if isinstance(self.item, Exception):
+            raise self.item
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __aiter__(self):
+        async def events():
+            for block in self.item.content:
+                if block.type == "text":
+                    for piece in (block.text[:3], block.text[3:]):
+                        yield SimpleNamespace(type="text", text=piece)
+        return events()
+
+    async def get_final_message(self):
+        return self.item
+
+
 class FakeClient:
     """Stands in for AsyncAnthropic: hands out the queued replies (or raises a queued error)."""
 
     def __init__(self, *replies):
         self.replies = list(replies)
         self.calls = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self.stream))
 
-    async def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
-        item = self.replies.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
+        return FakeStream(self.replies.pop(0))
 
 
-def ask(client, question="q", history=None):
+def ask(client, question="q", history=None, on_text=None):
     history = [] if history is None else history
-    return asyncio.run(listening_chat.ask(client, history, question)), history
+    return asyncio.run(listening_chat.ask(client, history, question, on_text)), history
 
 
 def status_error(cls, status):
@@ -152,6 +176,47 @@ def test_unknown_tool_and_bad_input_are_error_results():
     results = history[2]["content"]
     assert all(r["is_error"] for r in results) and len(results) == 5
     assert "INVALID_INPUT" in results[1]["content"] and "missing required" in results[2]["content"]
+
+
+def test_requests_use_eager_input_streaming_tools():
+    client = FakeClient(reply([text("hi")]))
+    ask(client)
+    assert all(t["eager_input_streaming"] for t in client.calls[0]["tools"])
+
+
+def test_text_streams_to_the_callback_and_tool_use_is_listed():
+    first = reply([text("Checking. "), tool_use("t1", "top", {"kind": "artists", "year": "2019"})], "tool_use")
+    pieces = []
+    answer, _ = ask(FakeClient(first, reply([text("Answer here")])), on_text=pieces.append)
+    assert "".join(pieces) == "Checking. Answer here" and len(pieces) == 4
+    assert answer.text == "Answer here"
+    assert listening_chat.looked_up(answer.tools_used) == "Looked up: top artists, 2019"
+
+
+def test_unparseable_tool_json_is_retried_then_gives_a_friendly_message():
+    client = FakeClient(ValueError("bad json"), reply([text("fine")]))
+    answer, _ = ask(client)
+    assert answer.ok and answer.text == "fine" and len(client.calls) == 2
+    answer, history = ask(FakeClient(*[ValueError("bad")] * 3))
+    assert not answer.ok and history == []
+
+
+def test_describe_call_in_plain_words():
+    d = listening_chat.describe_call
+    assert d("top", {"kind": "artists", "year": "2019"}) == "top artists, 2019"
+    assert d("top", {"kind": "songs", "artist": "Kygo"}) == "top songs by Kygo, all time"
+    assert d("first_played", {"query": "august"}) == "when first played: august"
+    assert d("listening_clock", {}) == "listening clock, all time"
+    assert d("summary", {"year": "all"}) == "headline numbers, all time"
+    assert d("plays_per_month", {"year": "2022"}) == "plays per month, 2022"
+    assert d("something_new", None) == "something new"
+    assert listening_chat.looked_up([]) == ""
+    both = [("records", {}), ("records", {}), ("find", {"query": "x"})]
+    assert listening_chat.looked_up(both) == "Looked up: records, all time; search: x"
+
+
+def test_suggested_questions():
+    assert 2 <= len(listening_chat.SUGGESTED_QUESTIONS) <= 3
 
 
 def test_eager_streaming_flag_on_every_tool():

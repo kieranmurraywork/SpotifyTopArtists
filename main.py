@@ -1,4 +1,4 @@
-import contextlib
+import base64
 import math
 import os
 from io import BytesIO
@@ -7,14 +7,11 @@ from urllib import request
 import cv2
 import imageio
 import numpy as np
-from spotipy import Spotify, SpotifyException
-from matplotlib import pyplot as plt
 from dotenv import load_dotenv
+from matplotlib import pyplot as plt
 from PIL import Image
+from spotipy import Spotify, SpotifyException
 from spotipy.oauth2 import CacheFileHandler, SpotifyOAuth
-import base64
-import glob
-
 
 # One re-login is needed after "user-read-recently-played" was added (see recent_plays.py).
 SCOPE = ("playlist-modify-public user-top-read ugc-image-upload playlist-modify-private "
@@ -221,7 +218,7 @@ def main():
     # Grid size follows the number of covers, e.g. 50 covers -> 8 columns x 7 rows
     columns = math.ceil(math.sqrt(len(imageList)))
     rows = math.ceil(len(imageList) / columns)
-    fig, axes = plt.subplots(
+    _fig, axes = plt.subplots(
         rows,
         columns,
         figsize=(columns * cell_inches, rows * cell_inches),

@@ -13,8 +13,13 @@ import pandas as pd
 from dateutil.parser import parse
 from matplotlib import pyplot as plt
 
-from main import (average_image, cover_to_rgb, create_playlist, create_spotify_client,
-                  download_covers, url_to_image)
+from main import (
+    average_image,
+    cover_to_rgb,
+    create_playlist,
+    create_spotify_client,
+    download_covers,
+)
 from recent_plays import RECENT_FILE, read_recent, recent_signature, recent_years
 from spotify_lookup import track_details
 

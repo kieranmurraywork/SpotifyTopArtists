@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Runs recent_plays.py every hour. Install/remove steps: README.md, "Hourly import". -->
+<!-- Runs recent_plays.py every hour. The install step in README.md ("Hourly import") fills in the folder path. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
     <string>com.spotifytopartists.recentplays</string>
     <key>WorkingDirectory</key>
-    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists</string>
+    <string>PROJECT_DIR</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/.venv/bin/python</string>
+        <string>PROJECT_DIR/.venv/bin/python</string>
         <string>recent_plays.py</string>
         <string>--scheduled</string>
     </array>
@@ -18,8 +18,8 @@
     <key>RunAtLoad</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/launchd/recent_plays.log</string>
+    <string>PROJECT_DIR/launchd/recent_plays.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/kieranmurray/PycharmProjects/SpotifyTopArtists/launchd/recent_plays.log</string>
+    <string>PROJECT_DIR/launchd/recent_plays.log</string>
 </dict>
 </plist>

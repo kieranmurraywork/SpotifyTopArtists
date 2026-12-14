@@ -84,11 +84,11 @@ Run `uv run python recent_plays.py` (ideally every hour or so, since only the la
 
 Hourly import (macOS)
 -
-`launchd/com.spotifytopartists.recentplays.plist` runs `recent_plays.py --scheduled` every hour (and once when installed). `--scheduled` never opens a browser or asks for input: if the saved Spotify login is missing or too old, it writes "Spotify login needed" to the log and stops, so run `uv run python recent_plays.py` in a terminal once first. The plist uses this folder's absolute path; edit the paths in it if you move the project.
+`launchd/com.spotifytopartists.recentplays.plist` runs `recent_plays.py --scheduled` every hour (and once when installed). `--scheduled` never opens a browser or asks for input: if the saved Spotify login is missing or too old, it writes "Spotify login needed" to the log and stops, so run `uv run python recent_plays.py` in a terminal once first. The plist in the repo says `PROJECT_DIR`; the install step below fills in this folder's absolute path. If you move the project, remove and install it again.
 
-Install:
+Install (run from this folder):
 
-    cp launchd/com.spotifytopartists.recentplays.plist ~/Library/LaunchAgents/
+    sed "s|PROJECT_DIR|$(pwd)|g" launchd/com.spotifytopartists.recentplays.plist > ~/Library/LaunchAgents/com.spotifytopartists.recentplays.plist
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.spotifytopartists.recentplays.plist
 
 Check it ran: `tail launchd/recent_plays.log` (one timestamped line per run).

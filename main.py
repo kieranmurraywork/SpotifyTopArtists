@@ -21,6 +21,20 @@ SCOPE = ("playlist-modify-public user-top-read ugc-image-upload playlist-modify-
          "user-read-recently-played")
 
 
+CACHE_PATH = ".cache"  # the saved Spotify login
+
+
+def spotify_auth(**options):
+    """The app's Spotify login settings (from .env), shared by every client. Builds the
+    login manager only: no login happens until a token is needed. `options` go to
+    SpotifyOAuth (e.g. open_browser=False)."""
+    load_dotenv(dotenv_path=".env")
+    return SpotifyOAuth(client_id=os.getenv("SPOTIFY_CLIENT_ID"),
+                        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
+                        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"), scope=SCOPE,
+                        cache_handler=CacheFileHandler(cache_path=CACHE_PATH), **options)
+
+
 def optional_spotify_client():
     """A Spotify client if .env has the app's credentials, else None (the web app then runs
     on the local history alone: no covers, photos or playlists).
@@ -32,41 +46,23 @@ def optional_spotify_client():
                 ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REDIRECT_URI")]
     if not all(settings):
         return None
-    client_id, client_secret, redirect_uri = settings
-    return Spotify(auth_manager=SpotifyOAuth(client_id=client_id, client_secret=client_secret,
-                                             redirect_uri=redirect_uri, scope=SCOPE,
-                                             cache_handler=CacheFileHandler(cache_path=".cache")))
+    return Spotify(auth_manager=spotify_auth())
 
 
 def create_spotify_client():
-    load_dotenv(dotenv_path=".env")
-    cache_path = ".cache"
-    auth = SpotifyOAuth(
-        client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-        scope=SCOPE,
-        cache_path=cache_path,
-    )
-
+    """A logged-in Spotify client; logs in (in the terminal) if there's no saved login.
+    If the saved refresh token has expired, deletes it and logs in again once."""
+    auth = spotify_auth()
     try:
-        token_info = auth.get_access_token()
+        auth.get_access_token()
         return Spotify(auth_manager=auth)
-
     except SpotifyException as e:
         if "invalid_grant" in str(e):
             print("Refresh token expired — deleting cache and reauthenticating.")
-            os.remove(cache_path)
-            auth = SpotifyOAuth(
-        client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-        scope=SCOPE,
-        cache_path=cache_path,
-        )
+            os.remove(CACHE_PATH)
+            auth = spotify_auth()
             auth.get_access_token(as_dict=True)
             return Spotify(auth_manager=auth)
-
         raise
 
 def url_to_image(url) -> cv2.typing.MatLike:

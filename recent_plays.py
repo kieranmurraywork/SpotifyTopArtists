@@ -117,17 +117,11 @@ def saved_login_client():
     """A Spotify client from the saved login (.cache), or None if there is no valid one.
 
     Never opens a browser or asks for input, so it is safe to run unattended (launchd)."""
-    from dotenv import load_dotenv
     from spotipy import Spotify
-    from spotipy.oauth2 import SpotifyOAuth
 
-    from main import SCOPE
+    from main import spotify_auth
 
-    load_dotenv(dotenv_path=".env")
-    auth = SpotifyOAuth(client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-                        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-                        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-                        scope=SCOPE, cache_path=".cache", open_browser=False)
+    auth = spotify_auth(open_browser=False)
     if auth.validate_token(auth.cache_handler.get_cached_token()) is None:
         return None  # no login yet, or it lacks the recently-played scope
     return Spotify(auth_manager=auth)

@@ -8,10 +8,13 @@ import SpotifyStreamingHistory as history_module
 from recent_plays import update_recent_plays
 
 
-def play(played_at, name="Song R", artist="Artist R", album="Album R", uri="spotify:track:r"):
-    return {"played_at": played_at,
-            "track": {"name": name, "uri": uri, "album": {"name": album},
-                      "artists": [{"name": artist}, {"name": "Guest"}]}}
+def play(played_at, name="Song R", artist="Artist R", album="Album R", uri="spotify:track:r",
+         duration_ms=None):
+    track = {"name": name, "uri": uri, "album": {"name": album},
+             "artists": [{"name": artist}, {"name": "Guest"}]}
+    if duration_ms is not None:
+        track["duration_ms"] = duration_ms
+    return {"played_at": played_at, "track": track}
 
 
 def fake_sp(*items):
@@ -48,6 +51,57 @@ def test_running_twice_adds_no_duplicates(tmp_path):
     assert update_recent_plays(fake_sp(*items), path) == 1
     assert update_recent_plays(fake_sp(*items), path) == 0
     assert len(pd.read_parquet(path)) == 1
+
+
+def test_new_plays_save_the_track_length(tmp_path):
+    path = str(tmp_path / "recent.parquet")
+    sp = fake_sp(play("2026-12-13T10:00:00Z", duration_ms=200_000))
+    assert update_recent_plays(sp, path) == 1
+    assert pd.read_parquet(path)["ms_played"].tolist() == [200_000.0]
+
+
+def saved_without_lengths(path):
+    """Two plays saved by the old version (no lengths), one with no URI."""
+    update_recent_plays(fake_sp(play("2026-12-13T09:00:00Z", uri="spotify:track:a"),
+                                play("2026-12-13T10:00:00Z", uri="spotify:track:b"),
+                                play("2026-12-13T10:30:00Z", uri=None)), path)
+    assert pd.read_parquet(path)["ms_played"].isna().all()
+
+
+def test_saved_plays_without_length_are_filled_once(tmp_path):
+    path = str(tmp_path / "recent.parquet")
+    saved_without_lengths(path)
+    sp = fake_sp()  # nothing new
+    sp.tracks.return_value = {"tracks": [{"duration_ms": 180_000}, {"duration_ms": 240_000}]}
+    assert update_recent_plays(sp, path) == 0
+    sp.tracks.assert_called_once_with(["spotify:track:a", "spotify:track:b"])
+    saved = pd.read_parquet(path)
+    assert saved["ms_played"].tolist()[:2] == [180_000.0, 240_000.0]
+    assert pd.isna(saved["ms_played"].iloc[2])  # no URI: stays missing
+
+    sp_again = fake_sp()
+    update_recent_plays(sp_again, path)
+    sp_again.tracks.assert_not_called()  # filled ones aren't looked up again
+
+
+def test_failed_length_lookup_leaves_plays_missing(tmp_path):
+    from spotipy import SpotifyException
+
+    path = str(tmp_path / "recent.parquet")
+    saved_without_lengths(path)
+    sp = fake_sp(play("2026-12-13T11:00:00Z", uri="spotify:track:c", duration_ms=100_000))
+    sp.tracks.side_effect = SpotifyException(500, -1, "server error")
+    assert update_recent_plays(sp, path) == 1  # new play still saved
+    assert pd.read_parquet(path)["ms_played"].isna().tolist() == [True, True, True, False]
+
+
+def test_lengths_are_looked_up_50_at_a_time(tmp_path):
+    plays = pd.DataFrame({"uri": [f"spotify:track:{i}" for i in range(120)],
+                          "ms_played": [float("nan")] * 120})
+    sp = MagicMock()
+    sp.tracks.side_effect = lambda ids: {"tracks": [{"duration_ms": 1000}] * len(ids)}
+    assert recent_plays.fill_missing_durations(sp, plays) == 120
+    assert [len(call.args[0]) for call in sp.tracks.call_args_list] == [50, 50, 20]
 
 
 def test_nothing_new_writes_no_file(tmp_path):

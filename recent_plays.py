@@ -7,9 +7,12 @@ import os
 from datetime import datetime, timezone
 
 import pandas as pd
+from requests import RequestException
+from spotipy import SpotifyException
 
 RECENT_FILE = "recent_plays.parquet"
 RECENT_COLUMNS = ["ts", "song", "album", "artist", "uri", "ms_played"]
+LOOKUP_ERRORS = (SpotifyException, RequestException, OSError, ValueError)
 
 
 def _normalise_ts(played_at):
@@ -48,7 +51,8 @@ def recent_years(path=RECENT_FILE):
 
 def fetch_recent(sp, after_ms=None):
     """Plays from Spotify after `after_ms` (epoch ms; None = the latest 50), as rows
-    (ts, song, album, artist, uri, ms_played). ms_played is None: the API has no duration."""
+    (ts, song, album, artist, uri, ms_played). The API doesn't say how much of a track was
+    played, so ms_played is the track's length: an estimate for the listening hours."""
     kwargs = {"limit": 50}
     if after_ms is not None:
         kwargs["after"] = after_ms
@@ -61,20 +65,49 @@ def fetch_recent(sp, after_ms=None):
             continue  # podcasts / unknown tracks
         rows.append((_normalise_ts(item["played_at"]), track["name"],
                      (track.get("album") or {}).get("name"), artists[0]["name"],
-                     track.get("uri"), None))
+                     track.get("uri"), track.get("duration_ms")))
     return rows
+
+
+TRACKS_PER_LOOKUP = 50  # Spotify's limit for one tracks call
+
+
+def fill_missing_durations(sp, plays):
+    """Fill missing ms_played (plays saved before durations were kept) with each track's
+    length, in place. One tracks call per 50 tracks. On an API error the rest stay missing.
+    Returns how many rows were filled."""
+    missing = plays["ms_played"].isna() & plays["uri"].notna()
+    uris = list(dict.fromkeys(plays.loc[missing, "uri"]))
+    lengths = {}
+    try:
+        for start in range(0, len(uris), TRACKS_PER_LOOKUP):
+            chunk = uris[start:start + TRACKS_PER_LOOKUP]
+            response = sp.tracks(chunk)
+            tracks = response.get("tracks", []) if isinstance(response, dict) else []
+            for uri, track in zip(chunk, tracks):  # same order as asked
+                if track and track.get("duration_ms"):
+                    lengths[uri] = float(track["duration_ms"])
+    except LOOKUP_ERRORS:
+        pass  # keep what was found; the rest are tried again next run
+    fill = missing & plays["uri"].isin(list(lengths))
+    if fill.any():
+        plays.loc[fill, "ms_played"] = plays.loc[fill, "uri"].map(lengths).astype("float64")
+    return int(fill.sum())
 
 
 def update_recent_plays(sp, path=RECENT_FILE):
     """Fetch plays newer than the newest saved one and save them. Returns how many were added."""
     saved = read_recent(path)
+    saved["ms_played"] = saved["ms_played"].astype("float64")
+    filled = fill_missing_durations(sp, saved) if not saved.empty else 0
     after_ms = _ts_to_ms(saved["ts"].max()) if not saved.empty else None
     rows = [row for row in fetch_recent(sp, after_ms) if row[0] not in set(saved["ts"])]
     new = pd.DataFrame.from_records(rows, columns=RECENT_COLUMNS).drop_duplicates("ts")
-    if new.empty:
+    if new.empty and not filled:
         return 0
-    new["ms_played"] = new["ms_played"].astype("float64")  # missing, not a faked duration
-    combined = new if saved.empty else pd.concat([saved, new], ignore_index=True)
+    new["ms_played"] = new["ms_played"].astype("float64")  # None (no length) -> missing
+    combined = pd.concat([frame for frame in (saved, new) if not frame.empty],
+                         ignore_index=True)
     combined["ms_played"] = combined["ms_played"].astype("float64")
     combined.sort_values("ts", kind="stable").to_parquet(path, index=False)
     return len(new)

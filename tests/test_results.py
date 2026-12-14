@@ -68,3 +68,29 @@ def test_ignore_list(fake_history):
 def test_unknown_type(fake_history):
     with pytest.raises(ValueError):
         results.build_results(fake_spotify(), "Podcasts", "all", 10, False)
+
+
+@pytest.mark.parametrize("type_, kind", [("Artists", "artists"), ("Songs", "songs"), ("Albums", "albums")])
+def test_works_without_spotify(fake_history, type_, kind):
+    data, result_kind, playlist = results.build_results(None, type_, "all", 10, True)
+    assert result_kind == kind and data and playlist is None  # playlist asked for, but skipped
+
+
+def test_no_client_without_credentials(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "load_dotenv", lambda **kwargs: None)  # ignore the real .env
+    for name in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REDIRECT_URI"):
+        monkeypatch.delenv(name, raising=False)
+    assert main.optional_spotify_client() is None
+
+
+def test_client_with_credentials_does_not_log_in(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "load_dotenv", lambda **kwargs: None)
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "id")
+    monkeypatch.setenv("SPOTIFY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("SPOTIFY_REDIRECT_URI", "https://127.0.0.1:8080")
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda *args, **kwargs: opened.append(args))
+    assert main.optional_spotify_client() is not None
+    assert opened == []

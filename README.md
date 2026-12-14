@@ -16,6 +16,15 @@ Flags
 
 Requires Spotify API access - WIP
 
+Web app: getting started
+-
+1. `uv sync`, then `uv run python webapp.py` and open http://localhost:8080
+2. Upload your Spotify export zip on the first screen (see the steps below for how to request it)
+
+That's all you need for stats, top artists/songs/albums, the chart, CSV downloads, the share image and the first-played search.
+
+Optional: a Spotify developer app adds cover art, artist photos, playlists and recent plays. Create an app at https://developer.spotify.com/dashboard, then put `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REDIRECT_URI` in a `.env` file in this folder. The first time a Spotify feature is used, the terminal asks you to log in once.
+
 SpotifyStreamingHistory.py
 -
 Script that takes Spotify's provided Extended Streaming History data and outputs users top songs, artists or albums for a given range.

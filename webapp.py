@@ -10,7 +10,7 @@ import share_image
 import SpotifyStreamingHistory
 from charts import streams_chart
 from export import results_to_csv
-from main import average_image, cover_to_rgb, download_covers
+from main import average_image, cover_to_rgb, download_covers, optional_spotify_client
 from results import LOOKUP_ERRORS
 from spotify_lookup import artist_details, track_details, uri_to_link
 from SpotifyStreamingHistory import available_years
@@ -32,7 +32,9 @@ def current_artists():
 # Each browser keeps its own results in app.storage.user, so two people using
 # the app at once don't overwrite each other's results.
 # Spotify API Client initilisation
-sp = SpotifyStreamingHistory.create_spotify_client()
+# None when .env has no Spotify app credentials: the app then works without covers,
+# photos and playlists. No login happens here (see optional_spotify_client).
+sp = optional_spotify_client()
 # Largest top-N list the form allows
 MAX_RANGE = 100
 
@@ -248,6 +250,10 @@ def home_page(start: bool = False):
                                      value=[name for name in saved.get("ignore", []) if name in ARTISTS]
                                      ).props("use-chips").classes("w-64")
             playlistOption = ui.checkbox("Create a Playlist?",value=False).classes("w-64")
+            if sp is None:
+                playlistOption.disable()
+                ui.label("Playlists need a Spotify app in .env (see README).").classes(
+                    "w-64 text-xs opacity-70 -mt-2")
 
             read_button = ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
             ui.button("When did I first play…?", on_click=lambda: ui.navigate.to('/first-played'),
@@ -274,7 +280,12 @@ async def results_page():
     # All Spotify lookups for the page happen up front: tracks in batches of 50, artists in
     # parallel, and anything looked up before comes straight from the cache.
     try:
-        if RESULT_TYPE in ("songs", "albums"):
+        tracks = {}
+        artist_info = {artist: {"image": None, "uri": None} for (artist, _) in RESULT_DATA
+                       } if RESULT_TYPE == "artists" else {}
+        if sp is None:
+            pass  # no Spotify: cards without covers or photos
+        elif RESULT_TYPE in ("songs", "albums"):
             tracks = await run.io_bound(track_details, sp, [uri for ((_, _, uri), _) in RESULT_DATA])
         elif RESULT_TYPE == "artists":
             artist_info = await run.io_bound(artist_details, sp, [artist for (artist, _) in RESULT_DATA])
@@ -332,7 +343,8 @@ async def results_page():
             links.append(link)
             cover_urls.append(cover_url)
             result_card(i, song, streams, link, image=cover_url, subtitle=artist)
-        collage_button(album_covers, "songs")
+        if sp is not None:
+            collage_button(album_covers, "songs")
     # --- ALBUMS MODE ---
     elif RESULT_TYPE == "albums":
         album_covers = []
@@ -344,7 +356,8 @@ async def results_page():
             if cover_url:
                 album_covers.append(cover_url)
             result_card(i, album, streams, album_link, image=cover_url, subtitle=artist)
-        collage_button(album_covers, "albums")
+        if sp is not None:
+            collage_button(album_covers, "albums")
     def download_csv():
         year = app.storage.user.get("form", {}).get("year", "")
         ui.download.content(results_to_csv(RESULT_TYPE, RESULT_DATA, links),

@@ -14,11 +14,13 @@ LOOKUP_ERRORS = (SpotifyException, OSError, ValueError)
 def build_results(sp, type_, year, range_, playlist, ignore=(), only_artist=None):
     """Read the streams and work out the top list. Slow (Spotify calls, image downloads),
     so the web app runs it with run.io_bound to keep the page responsive.
-    sp: the Spotify client (pass a mock in tests).
+    sp: the Spotify client (pass a mock in tests), or None to work without Spotify.
     Returns (result_data, result_type, playlist_info). playlist_info is None when no
     playlist was asked for, else {"url": link} or {"error": message}.
     ignore: artist names to leave out of the results.
     only_artist: top songs/albums of just this artist (not used for the artists list)."""
+    if sp is None:
+        playlist = False  # no Spotify client: no playlist (and no cover downloads for one)
     if type_ == "Artists":
         only_artist = None  # a top-artists list of one artist isn't useful
     _streams, song_pairs, artists, albums = SpotifyStreamingHistory.readInStreams(

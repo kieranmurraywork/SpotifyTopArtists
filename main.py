@@ -11,7 +11,7 @@ from spotipy import Spotify, SpotifyException
 from matplotlib import pyplot as plt
 from dotenv import load_dotenv
 from PIL import Image
-from spotipy.oauth2 import SpotifyOAuth
+from spotipy.oauth2 import CacheFileHandler, SpotifyOAuth
 import base64
 import glob
 
@@ -19,6 +19,23 @@ import glob
 # One re-login is needed after "user-read-recently-played" was added (see recent_plays.py).
 SCOPE = ("playlist-modify-public user-top-read ugc-image-upload playlist-modify-private "
          "user-read-recently-played")
+
+
+def optional_spotify_client():
+    """A Spotify client if .env has the app's credentials, else None (the web app then runs
+    on the local history alone: no covers, photos or playlists).
+
+    Doesn't log in now: the token is fetched on the first Spotify call, from the saved
+    login (.cache) if there is one, so starting or reloading the app never opens a login."""
+    load_dotenv(dotenv_path=".env")
+    settings = [os.getenv(name) for name in
+                ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REDIRECT_URI")]
+    if not all(settings):
+        return None
+    client_id, client_secret, redirect_uri = settings
+    return Spotify(auth_manager=SpotifyOAuth(client_id=client_id, client_secret=client_secret,
+                                             redirect_uri=redirect_uri, scope=SCOPE,
+                                             cache_handler=CacheFileHandler(cache_path=".cache")))
 
 
 def create_spotify_client():

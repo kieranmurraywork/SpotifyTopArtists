@@ -5,9 +5,17 @@
     NiceGUI untouched), after checking the caller is on this machine (403 otherwise);
   * the MCP session manager runs for as long as the webapp does (startup/shutdown hooks).
 Tools run in worker threads, so the web UI's event loop is never blocked.
+
+`uv run python mcp_server.py` serves the same tools over stdio, for Claude Desktop
+(no webapp needed).
 """
 import asyncio
 import functools
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
@@ -90,3 +98,33 @@ def attach(app):
     app.on_startup(start)
     app.on_shutdown(stop)
     return server
+
+
+def setup_snippets(port=8080, project_dir=None, uv_path=None):
+    """Copy-paste setup for this machine: (Claude Code command, Claude Desktop config JSON).
+    Claude Desktop starts with a short PATH, so the config names uv by its absolute path."""
+    project_dir = str(project_dir or Path(__file__).resolve().parent)
+    uv_path = uv_path or shutil.which("uv") or "uv"
+    claude_code = f"claude mcp add --transport http spotify-history http://localhost:{port}{MCP_PATH}"
+    desktop = {"mcpServers": {"spotify-history": {
+        "command": uv_path,
+        "args": ["--directory", project_dir, "run", "python", "mcp_server.py"]}}}
+    return claude_code, json.dumps(desktop, indent=2)
+
+
+async def run_stdio():
+    """Serve the tools over stdin/stdout (Claude Desktop). The MCP messages own stdout, so
+    once the transport has taken it, stray print()s (e.g. "Reading streaming history files")
+    go to stderr, which Claude Desktop keeps as a log."""
+    from mcp.server.stdio import stdio_server
+
+    server = build_server()
+    async with stdio_server() as (read_stream, write_stream):
+        sys.stdout = sys.stderr
+        await server._mcp_server.run(read_stream, write_stream,
+                                     server._mcp_server.create_initialization_options())
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parent)  # the export and cache are found relative to here
+    asyncio.run(run_stdio())

@@ -79,3 +79,14 @@ def test_a_tool_call_through_the_server_matches_the_function(fake_history):
     assert json.loads(result[0].text) == listening_tools.top("artists", "2024", 1)
     with pytest.raises(Exception, match="Unknown kind"):
         asyncio.run(server.call_tool("top", {"kind": "tracks"}))
+
+
+def test_setup_snippets_use_this_machines_paths():
+    import json
+
+    import mcp_server
+
+    code, desktop = mcp_server.setup_snippets(port=8085, project_dir="/x/proj", uv_path="/bin/uv")
+    assert code == "claude mcp add --transport http spotify-history http://localhost:8085/mcp"
+    entry = json.loads(desktop)["mcpServers"]["spotify-history"]
+    assert entry == {"command": "/bin/uv", "args": ["--directory", "/x/proj", "run", "python", "mcp_server.py"]}

@@ -25,6 +25,27 @@ That's all you need for stats, top artists/songs/albums, the chart, CSV download
 
 Optional: a Spotify developer app adds cover art, artist photos, playlists and recent plays. Create an app at https://developer.spotify.com/dashboard, then put `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REDIRECT_URI` in a `.env` file in this folder. The first time a Spotify feature is used, the terminal asks you to log in once.
 
+Ask Claude about your listening
+-
+The app's numbers are available to Claude as MCP tools (summary, top artists/songs/albums, first played, plays per month, listening clock, records, find). They are read-only and answer from your local history. The dashboard's "Use with Claude" panel shows both setups below with this machine's paths filled in.
+
+Claude Code (needs the web app running; only this machine can connect):
+
+    claude mcp add --transport http spotify-history http://localhost:8080/mcp
+
+Claude Desktop (starts its own copy, so the web app doesn't need to be running): add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, replacing the two paths with the output of `which uv` and this folder's path, then restart Claude Desktop.
+
+    {
+      "mcpServers": {
+        "spotify-history": {
+          "command": "/absolute/path/to/uv",
+          "args": ["--directory", "/absolute/path/to/SpotifyTopArtists", "run", "python", "mcp_server.py"]
+        }
+      }
+    }
+
+Then ask, for example, "Who was my top artist in 2019?"
+
 SpotifyStreamingHistory.py
 -
 Script that takes Spotify's provided Extended Streaming History data and outputs users top songs, artists or albums for a given range.

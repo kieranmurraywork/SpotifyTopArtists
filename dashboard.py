@@ -5,12 +5,14 @@ webapp.py registers the route and passes in its upload control, so this module n
 imports webapp (which starts the server on import).
 """
 import inspect
+import os
 
 from nicegui import app, run, ui
 
 import dashboard_charts
 import dashboard_stats
 import dashboard_tiles
+import mcp_server
 import SpotifyStreamingHistory
 from SpotifyStreamingHistory import available_years
 
@@ -32,6 +34,19 @@ def default_year(years, saved=None):
         return saved
     numeric = [year for year in years if year != "all"]
     return max(numeric) if numeric else "all"
+
+
+def claude_panel():
+    """Collapsed 'Use with Claude' panel: setup for Claude Code and Claude Desktop on this machine."""
+    claude_code, desktop = mcp_server.setup_snippets(port=int(os.getenv("PORT", "8080")))
+    with ui.expansion("Use with Claude", icon="smart_toy").classes("w-full max-w-2xl"):
+        ui.label("Claude Code (while this app is running): run in a terminal").classes("text-sm")
+        ui.code(claude_code, language="bash").classes("w-full")
+        ui.label("Claude Desktop (works without this app running): add to "
+                 "~/Library/Application Support/Claude/claude_desktop_config.json, "
+                 "then restart Claude Desktop").classes("text-sm mt-2")
+        ui.code(desktop, language="json").classes("w-full")
+        ui.label("Then ask things like \"Who was my top artist in 2019?\"").classes("text-sm mt-2 opacity-70")
 
 
 async def build_dashboard(upload_control):
@@ -57,6 +72,7 @@ async def build_dashboard(upload_control):
                     containers.append((ui.column().classes("w-full"), render))
         with ui.expansion("Upload a new export", icon="upload_file").classes("w-64 mt-2"):
             upload_control("/dashboard")
+        claude_panel()
 
     spinner = None
     with headline_row:

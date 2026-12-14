@@ -90,7 +90,8 @@ def test_months_chart_year_vs_all_zoom():
     assert options["series"][0]["data"][0] == {"value": 2, "hours": 1.0}
     long = history_of(("2015-01-01T10:00:00Z", 1), ("2024-01-01T10:00:00Z", 1))
     options, _ = months_chart(monthly_counts(long, "all"))
-    assert options["dataZoom"][0]["end"] == 100 and options["dataZoom"][0]["start"] > 0
+    # opens on the whole history, not just the latest months
+    assert all(zoom["start"] == 0 and zoom["end"] == 100 for zoom in options["dataZoom"])
 
 
 def test_clock_winter_has_no_shift():

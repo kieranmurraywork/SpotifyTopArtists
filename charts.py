@@ -128,11 +128,11 @@ def months_chart(counts):
         }],
     }
     if len(counts) > ZOOM_AFTER_MONTHS:
-        # show the latest two years first; the slider and mouse wheel zoom out
-        start = 100 - 100 * ZOOM_AFTER_MONTHS / len(counts)
+        # open on the whole history (so 'all' visibly differs from one year); the slider
+        # and mouse wheel zoom in on a stretch
         options["dataZoom"] = [
-            {"type": "inside", "start": start, "end": 100},
-            {"type": "slider", "start": start, "end": 100, "height": 20, "bottom": 8,
+            {"type": "inside", "start": 0, "end": 100},
+            {"type": "slider", "start": 0, "end": 100, "height": 20, "bottom": 8,
              "borderColor": GRID_COLOR, "textStyle": {"color": TEXT_COLOR},
              "fillerColor": "rgba(29,185,84,0.25)"},
         ]

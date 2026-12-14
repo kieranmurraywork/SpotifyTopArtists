@@ -3,6 +3,7 @@ import secrets
 import tempfile
 from pathlib import Path
 
+from fastapi.responses import RedirectResponse
 from nicegui import app, run, ui
 
 import export_upload
@@ -10,6 +11,7 @@ import results
 import share_image
 import SpotifyStreamingHistory
 from charts import streams_chart
+from dashboard import build_dashboard
 from export import results_to_csv
 from main import average_image, cover_to_rgb, download_covers, optional_spotify_client
 from results import LOOKUP_ERRORS, spotify_error_message
@@ -140,32 +142,71 @@ def show_flash():
         ui.notify(message, type="positive", timeout=6000)
 
 
-# Homepage initialisation and design creation
+def upload_screen():
+    """First run: no export yet, so offer the upload instead of the app."""
+    with ui.column().classes("items-center justify-center w-full mt-16 gap-4"):
+        ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
+        ui.label("Upload your Spotify data export to get started.").classes("opacity-80")
+        upload_control("/")
+        with ui.column().classes("items-center gap-0 opacity-70 text-sm text-center max-w-md"):
+            ui.label("Don't have it yet? On spotify.com open Account > Privacy settings, "
+                     "tick 'Extended streaming history' and request the data.")
+            ui.label("Spotify emails a zip link in a few days; upload that zip here.")
+
+
+# Welcome screen; Start opens the dashboard
 @ui.page('/')
 def home_page(start: bool = False):
-    """start=True (Back from results, /?start=true) skips the welcome screen."""
+    """Old /?start=true links (Back from results before the dashboard) go to the dashboard."""
+    if start:
+        return RedirectResponse("/dashboard")
     show_flash()
+    if not SpotifyStreamingHistory.has_history():
+        upload_screen()
+        return
+    welcome = ui.column().classes(
+        "items-center justify-center w-full h-full absolute top-0 left-0 "
+        "transition-all duration-700 opacity-0"
+    )
+    with welcome:
+        ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
+        stats = SpotifyStreamingHistory.summary_stats()
+        years = (f"{stats['first_year']}–{stats['last_year']}"
+                 if stats["first_year"] != stats["last_year"] else str(stats["first_year"]))
+        with ui.row().classes("justify-center gap-4 my-4"):
+            for value, label in [(f"{stats['streams']:,}", "streams"),
+                                 (f"{stats['hours']:,}", "hours listened"),
+                                 (years, "years"),
+                                 (f"{stats['artists']:,}", "artists")]:
+                with ui.column().classes("items-center gap-0 min-w-[7rem]"):
+                    ui.label(value).classes("text-2xl font-bold text-[#1DB954]")
+                    ui.label(label).classes("text-sm opacity-80")
+        ui.button("Start", on_click=lambda: ui.navigate.to('/dashboard'), color="#1DB954")
+    welcome.classes(remove="opacity-0")
+
+
+@ui.page('/dashboard')
+async def dashboard_page():
+    show_flash()
+    if not SpotifyStreamingHistory.has_history():
+        upload_screen()
+        return
+    await build_dashboard(upload_control)
+
+
+# The top-list form
+@ui.page('/top-list')
+def top_list_page():
+    show_flash()
+    if not SpotifyStreamingHistory.has_history():
+        upload_screen()
+        return
     # Choices from the last run in this browser, so Back keeps them. Values no longer
     # offered (e.g. a year gone from the export) are dropped.
-    if not SpotifyStreamingHistory.has_history():
-        # First run: no export yet, so offer the upload instead of the form
-        with ui.column().classes("items-center justify-center w-full mt-16 gap-4"):
-            ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
-            ui.label("Upload your Spotify data export to get started.").classes("opacity-80")
-            upload_control("/")
-            with ui.column().classes("items-center gap-0 opacity-70 text-sm text-center max-w-md"):
-                ui.label("Don't have it yet? On spotify.com open Account > Privacy settings, "
-                         "tick 'Extended streaming history' and request the data.")
-                ui.label("Spotify emails a zip link in a few days; upload that zip here.")
-        return
     saved = app.storage.user.get("form", {})
     data_types = ["Albums", "Artists", "Songs"]
     year_options = available_years() + ["all"]
     ARTISTS = current_artists()
-    #Start page initialisation
-    def start_app():
-        welcome.classes(add="opacity-0")
-        ui.timer(0.7, lambda: main_ui.classes(remove="hidden opacity-0"), once=True)
     #Stream ingestion code
     async def streamsSetup():
         type_ = dataOption.value
@@ -198,36 +239,8 @@ def home_page(start: bool = False):
                                     "artist": only_artist}
         ui.navigate.to('/results')
 
-    # --- WELCOME SCREEN ---
-    welcome = ui.column().classes(
-        "items-center justify-center w-full h-full absolute top-0 left-0 "
-        "transition-all duration-700 opacity-0"
-    )
-    with welcome:
-        ui.label("Welcome to Spotify Streaming History").classes("text-3xl font-bold text-center")
-        stats = SpotifyStreamingHistory.summary_stats()
-        years = (f"{stats['first_year']}–{stats['last_year']}"
-                 if stats["first_year"] != stats["last_year"] else str(stats["first_year"]))
-        with ui.row().classes("justify-center gap-4 my-4"):
-            for value, label in [(f"{stats['streams']:,}", "streams"),
-                                 (f"{stats['hours']:,}", "hours listened"),
-                                 (years, "years"),
-                                 (f"{stats['artists']:,}", "artists")]:
-                with ui.column().classes("items-center gap-0 min-w-[7rem]"):
-                    ui.label(value).classes("text-2xl font-bold text-[#1DB954]")
-                    ui.label(label).classes("text-sm opacity-80")
-        ui.button("Start", on_click=start_app, color="#1DB954")
-    welcome.classes(remove="opacity-0")
 
-    # --- MAIN UI ---
-    main_ui = ui.column().classes(
-        "items-center justify-center w-full h-full absolute top-0 left-0 "
-        "transition-all duration-700 opacity-0 hidden"
-    )
-    if start:  # coming back from the results: straight to the form, no welcome animation
-        welcome.classes(add="hidden")
-        main_ui.classes(remove="hidden opacity-0")
-    with main_ui:
+    with ui.column().classes("items-center justify-center w-full mt-8"):
         ui.image("assets/Spotify Logo.png").classes("w-24 mb-2")
         ui.label("Spotify Streaming History").classes("text-xl font-bold mb-4")
 
@@ -260,8 +273,9 @@ def home_page(start: bool = False):
             read_button = ui.button("Read in Streams", on_click=streamsSetup, color="#1DB954")
             ui.button("When did I first play…?", on_click=lambda: ui.navigate.to('/first-played'),
                       color="#1DB954").props("flat")
-            with ui.expansion("Upload a new export", icon="upload_file").classes("w-64 mt-2"):
-                upload_control("/?start=true")
+            ui.button("Back", on_click=lambda: ui.navigate.to('/dashboard'), color="#1DB954").props("flat")
+
+
 # Results page initialisation
 @ui.page('/results')
 async def results_page():
@@ -273,7 +287,7 @@ async def results_page():
         with ui.column().classes("items-center w-full mt-16 gap-4"):
             ui.label("No results yet").classes("text-2xl font-bold")
             ui.label("Pick a data type, year and range to see your top list.").classes("opacity-70")
-            ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
+            ui.button("Back", on_click=lambda: ui.navigate.to('/dashboard'), color="#1DB954")
         return
 
     # Send the page first with a spinner, then do the Spotify lookups in a worker thread.
@@ -390,7 +404,7 @@ async def results_page():
     with ui.row().classes("gap-2"):
         ui.button("Download CSV", on_click=download_csv, color="#1DB954")
         share_button = ui.button("Share image", on_click=download_share_image, color="#1DB954")
-        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
+        ui.button("Back", on_click=lambda: ui.navigate.to('/dashboard'), color="#1DB954")
 
 
 # "When did I first play this?" search
@@ -437,7 +451,7 @@ def first_played_page():
                               on_change=search).props("debounce=300 clearable autofocus"
                                                       ).classes("w-full md:w-1/2")
         results_box = ui.column().classes("w-full md:w-1/2 gap-0")
-        ui.button("Back", on_click=lambda: ui.navigate.to('/?start=true'), color="#1DB954")
+        ui.button("Back", on_click=lambda: ui.navigate.to('/dashboard'), color="#1DB954")
 
 
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env

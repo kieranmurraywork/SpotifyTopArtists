@@ -1,6 +1,7 @@
 import os
 import secrets
 import tempfile
+from pathlib import Path
 
 from nicegui import app, run, ui
 
@@ -440,4 +441,5 @@ def first_played_page():
 # storage_secret signs the per-browser storage cookie. Set NICEGUI_STORAGE_SECRET in .env
 # to keep sessions across restarts; otherwise a new random secret is used each run.
 # PORT lets a second copy run alongside (e.g. for testing); default 8080.
-ui.run(dark=True, port=int(os.getenv("PORT", "8080")), storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))
+ui.run(title="Spotify Streaming History", favicon=Path(__file__).parent / "assets" / "Spotify Logo.png",
+       dark=True, port=int(os.getenv("PORT", "8080")), storage_secret=os.getenv("NICEGUI_STORAGE_SECRET") or secrets.token_hex(32))

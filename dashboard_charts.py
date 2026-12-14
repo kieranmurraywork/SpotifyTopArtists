@@ -7,12 +7,16 @@ charts.py.
 """
 from nicegui import ui
 
+import charts
+
 
 def render_months(history, year):
-    """Streams per month (TKT-035)."""
-    ui.label("Coming soon").classes("opacity-60")
+    """Streams per month: a bar per month (12 for a year, the whole range for "all")."""
+    options, height = charts.months_chart(charts.monthly_counts(history, year))
+    ui.echart(options).classes("w-full").style(f"height: {height}px")
 
 
 def render_clock(history, year):
-    """Weekday x hour heatmap in UK time (TKT-036)."""
-    ui.label("Coming soon").classes("opacity-60")
+    """Weekday x hour heatmap of streams, in UK local time."""
+    options, height = charts.clock_chart(charts.clock_counts(history, year))
+    ui.echart(options).classes("w-full").style(f"height: {height}px")

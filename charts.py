@@ -1,4 +1,9 @@
-"""ECharts options for the results-page chart (rendered with ui.echart)."""
+"""ECharts options for the results-page chart and the dashboard charts (rendered with ui.echart)."""
+import calendar
+
+import pandas as pd
+
+from dashboard_stats import year_slice
 
 BAR_COLOR = "#1DB954"   # Spotify green; passes the dark-surface colour checks
 TEXT_COLOR = "#B3B3B3"  # axis text: a text ink, never the bar colour
@@ -54,3 +59,136 @@ def streams_chart(entries):
     if data:
         data[0]["label"] = {"show": True, "position": "right", "color": TEXT_COLOR}
     return options, ROW_HEIGHT * len(entries) + 40
+
+
+# ---- Dashboard: plays per month (TKT-035) and listening clock (TKT-036) ----
+
+MONTH_CHART_HEIGHT = 300
+CLOCK_CHART_HEIGHT = 300
+CLOCK_TIMEZONE = "Europe/London"  # export timestamps are UTC; shown in UK local time
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+ZOOM_AFTER_MONTHS = 24            # 'all' gets a zoom slider beyond this many bars
+
+
+def monthly_counts(history, year):
+    """[(month "YYYY-MM", streams, hours)] by each stream's UTC month.
+
+    A year gives all 12 months (zeros for empty ones); "all" gives every month from
+    the first to the last stream, gaps included. Uses year_slice, so the streams add
+    up to the dashboard's headline count. Missing ms_played counts as 0 hours.
+    """
+    rows = year_slice(history, year)
+    if str(year) != "all":
+        months = [f"{int(year):04d}-{m:02d}" for m in range(1, 13)]
+    elif rows.empty:
+        return []
+    else:
+        months = [str(p) for p in pd.period_range(rows["ts"].str[:7].min(), rows["ts"].str[:7].max(), freq="M")]
+    key = rows["ts"].str[:7]
+    streams = key.value_counts()
+    hours = rows["ms_played"].fillna(0).groupby(key).sum() / 3_600_000
+    return [(m, int(streams.get(m, 0)), float(hours.get(m, 0.0))) for m in months]
+
+
+def months_chart(counts):
+    """Bar chart of streams per month. counts: monthly_counts(...). Returns (options, height)."""
+    labels = [f"{calendar.month_abbr[int(m[5:])]} {m[:4]}" for m, _, _ in counts]
+    data = [{"value": streams, "hours": round(hours, 1)} for _, streams, hours in counts]
+    axis_label = {"color": TEXT_COLOR, "hideOverlap": True, ":formatter": "v => v.slice(0, 3)"}  # phones drop alternate labels
+    if len(counts) > 12:  # long ranges: keep "Jan 2021" and let ECharts drop overlapping labels
+        axis_label = {"color": TEXT_COLOR, "hideOverlap": True}
+    options = {
+        "backgroundColor": "transparent",
+        "grid": {"left": 8, "right": 12, "top": 16, "bottom": 64 if len(counts) > ZOOM_AFTER_MONTHS else 24,
+                 "containLabel": True},
+        "tooltip": {
+            "trigger": "axis",
+            "axisPointer": {"type": "shadow"},
+            ":formatter": "p => `${p[0].name}<br/><b>${p[0].value.toLocaleString()}</b> streams"
+                          "<br/>${p[0].data.hours.toLocaleString()} hours`",
+        },
+        "xAxis": {
+            "type": "category",
+            "data": labels,
+            # a year shows short month names (Jan..Dec), long ranges thin out the labels
+            "axisLabel": axis_label,
+            "axisTick": {"show": False},
+            "axisLine": {"lineStyle": {"color": GRID_COLOR}},
+        },
+        "yAxis": {
+            "type": "value",
+            "axisLabel": {"color": TEXT_COLOR},
+            "splitLine": {"lineStyle": {"color": GRID_COLOR, "width": 1, "type": "solid"}},
+        },
+        "series": [{
+            "type": "bar",
+            "data": data,
+            "barMaxWidth": 24,
+            "itemStyle": {"color": BAR_COLOR, "borderRadius": [4, 4, 0, 0]},  # round top, square base
+        }],
+    }
+    if len(counts) > ZOOM_AFTER_MONTHS:
+        # show the latest two years first; the slider and mouse wheel zoom out
+        start = 100 - 100 * ZOOM_AFTER_MONTHS / len(counts)
+        options["dataZoom"] = [
+            {"type": "inside", "start": start, "end": 100},
+            {"type": "slider", "start": start, "end": 100, "height": 20, "bottom": 8,
+             "borderColor": GRID_COLOR, "textStyle": {"color": TEXT_COLOR},
+             "fillerColor": "rgba(29,185,84,0.25)"},
+        ]
+    return options, MONTH_CHART_HEIGHT
+
+
+def clock_counts(history, year):
+    """7 x 24 grid of streams, grid[weekday][hour], weekday 0 = Monday, in UK local time.
+
+    The year is picked by UTC year (year_slice, like the headline), then each
+    timestamp is converted to Europe/London so summer time (BST) shifts it +1 hour.
+    """
+    grid = [[0] * 24 for _ in range(7)]
+    rows = year_slice(history, year)
+    if rows.empty:
+        return grid
+    local = pd.to_datetime(rows["ts"], utc=True).dt.tz_convert(CLOCK_TIMEZONE)
+    for (weekday, hour), n in local.groupby([local.dt.day_of_week, local.dt.hour]).size().items():
+        grid[int(weekday)][int(hour)] = int(n)
+    return grid
+
+
+def clock_chart(grid):
+    """Weekday x hour heatmap (Mon at the top). grid: clock_counts(...). Returns (options, height)."""
+    data = [[hour, weekday, grid[weekday][hour]] for weekday in range(7) for hour in range(24)]
+    top = max((n for row in grid for n in row), default=0)
+    options = {
+        "backgroundColor": "transparent",
+        "grid": {"left": 8, "right": 12, "top": 8, "bottom": 40, "containLabel": True},
+        "tooltip": {
+            ":formatter": "p => `${p.name}<br/><b>${p.value[2].toLocaleString()}</b> streams`",
+        },
+        "xAxis": {
+            "type": "category",
+            "data": [str(h) for h in range(24)],
+            "splitArea": {"show": False},
+            "axisLabel": {"color": TEXT_COLOR, "interval": 2},  # 0, 3, 6, ... so phones don't overlap
+            "axisTick": {"show": False},
+            "axisLine": {"lineStyle": {"color": GRID_COLOR}},
+        },
+        "yAxis": {
+            "type": "category",
+            "data": WEEKDAYS,
+            "inverse": True,  # Monday at the top
+            "axisLabel": {"color": TEXT_COLOR},
+            "axisTick": {"show": False},
+            "axisLine": {"lineStyle": {"color": GRID_COLOR}},
+        },
+        "visualMap": {
+            "min": 0, "max": max(top, 1), "show": False,
+            "inRange": {"color": ["#1B2A20", BAR_COLOR]},  # dark surface -> Spotify green
+        },
+        "series": [{
+            "type": "heatmap",
+            "data": [{"value": v, "name": f"{WEEKDAYS[v[1]]}, {v[0]:02d}:00-{v[0]:02d}:59"} for v in data],
+            "itemStyle": {"borderColor": "#121212", "borderWidth": 1},
+        }],
+    }
+    return options, CLOCK_CHART_HEIGHT

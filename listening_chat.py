@@ -83,6 +83,8 @@ def tool_schema(tool, eager=False):
             kind = "string"
         else:
             kind = _JSON_TYPES.get(type(default), "string")
+        if name == "year":  # "2019", 2019 and "all" are all fine (listening_tools checks the value)
+            kind = ["string", "integer"]
         properties[name] = {"type": kind}
     definition = {"name": tool.__name__, "description": inspect.getdoc(tool),
                   "input_schema": {"type": "object", "properties": properties, "required": required}}
@@ -96,6 +98,8 @@ def tool_definitions(eager=False):
 
 
 def _type_ok(value, json_type):
+    if isinstance(json_type, list):
+        return any(_type_ok(value, one) for one in json_type)
     if json_type == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if json_type == "number":
@@ -255,6 +259,8 @@ async def ask(client, history, question, on_text=None):
             if rounds >= MAX_TOOL_ROUNDS:
                 return Answer(CAP_MESSAGE, ok=False, tools_used=used)
             rounds += 1
+            if on_text and _text_of(response):
+                on_text("\n\n")  # keep the next turn's streamed text apart from this one's
             used.extend((block.name, block.input) for block in uses)
             # All tool_results of one turn go in ONE user message
             messages.append({"role": "user",

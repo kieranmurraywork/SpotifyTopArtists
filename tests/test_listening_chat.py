@@ -87,7 +87,7 @@ def test_schema_comes_from_signature_and_docstring():
     top = listening_chat.tool_schema(listening_chat.listening_tools.TOOLS[0])
     assert top["name"] == "top" and top["input_schema"]["required"] == ["kind"]
     assert top["input_schema"]["properties"]["n"] == {"type": "integer"}
-    assert top["input_schema"]["properties"]["year"] == {"type": "string"}
+    assert top["input_schema"]["properties"]["year"] == {"type": ["string", "integer"]}
     real = listening_chat.tool_schema(__import__("listening_tools").top)
     assert "most-played" in real["description"].lower()
 
@@ -188,7 +188,7 @@ def test_text_streams_to_the_callback_and_tool_use_is_listed():
     first = reply([text("Checking. "), tool_use("t1", "top", {"kind": "artists", "year": "2019"})], "tool_use")
     pieces = []
     answer, _ = ask(FakeClient(first, reply([text("Answer here")])), on_text=pieces.append)
-    assert "".join(pieces) == "Checking. Answer here" and len(pieces) == 4
+    assert "".join(pieces) == "Checking. \n\nAnswer here" and len(pieces) == 5
     assert answer.text == "Answer here"
     assert listening_chat.looked_up(answer.tools_used) == "Looked up: top artists, 2019"
 
@@ -239,3 +239,12 @@ def test_conversations_are_per_browser_and_clearable():
     a.shown.append(1)
     a.clear()
     assert a.history == [] and a.shown == []
+
+
+def test_year_accepts_a_number_or_text():
+    import listening_chat
+
+    schema = {t["name"]: t for t in listening_chat.tool_definitions()}["top"]
+    assert listening_chat.invalid_input(schema, {"kind": "artists", "year": 2019}) is None
+    assert listening_chat.invalid_input(schema, {"kind": "artists", "year": "all"}) is None
+    assert listening_chat.invalid_input(schema, {"kind": "artists", "year": 20.5}) is not None

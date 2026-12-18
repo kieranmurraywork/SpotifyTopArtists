@@ -139,6 +139,87 @@ def months_chart(counts):
     return options, MONTH_CHART_HEIGHT
 
 
+DAY_CHART_OPEN_DAYS = 90  # the day view opens on the last ~3 months
+
+
+def daily_counts(history, year):
+    """[(UK date "YYYY-MM-DD", streams, hours)] per day.
+
+    The year is picked by UTC year (year_slice, like the headline), then each stream is
+    put on its UK date, like the Records card. UK time equals UTC in Dec/Jan, so no day
+    crosses a year boundary and the days add up to the headline count. A year gives
+    every day of the year; "all" every day from the first to the last stream (gaps as 0).
+    """
+    rows = year_slice(history, year)
+    if str(year) != "all":
+        start, end = f"{int(year):04d}-01-01", f"{int(year):04d}-12-31"
+    elif rows.empty:
+        return []
+    if rows.empty:
+        keys = pd.Series([], dtype=object)
+    else:
+        stamps = pd.to_datetime(rows["ts"], utc=True).dt.tz_convert(CLOCK_TIMEZONE)
+        keys = stamps.dt.strftime("%Y-%m-%d")
+        if str(year) == "all":
+            start, end = keys.min(), keys.max()
+    days = pd.date_range(start, end, freq="D").strftime("%Y-%m-%d")
+    streams = keys.value_counts()
+    hours = rows["ms_played"].fillna(0).groupby(keys.values).sum() / 3_600_000 if not rows.empty else {}
+    return [(d, int(streams.get(d, 0)), float(hours.get(d, 0.0))) for d in days]
+
+
+def day_label(day):
+    """'2026-12-12' -> 'Sat 12 Dec 2026'."""
+    stamp = pd.Timestamp(day)
+    return f"{stamp:%a} {stamp.day} {stamp:%b %Y}"
+
+
+def days_chart(counts):
+    """Bar chart of streams per day. counts: daily_counts(...). Returns (options, height).
+    Opens on the last DAY_CHART_OPEN_DAYS days; the slider and mouse wheel scroll or zoom out."""
+    labels = [day_label(d) for d, _, _ in counts]
+    data = [{"value": streams, "hours": round(hours, 1)} for _, streams, hours in counts]
+    options = {
+        "backgroundColor": "transparent",
+        "grid": {"left": 8, "right": 12, "top": 16, "bottom": 64, "containLabel": True},
+        "tooltip": {
+            "trigger": "axis",
+            "axisPointer": {"type": "shadow"},
+            ":formatter": "p => `${p[0].name}<br/><b>${p[0].value.toLocaleString()}</b> streams"
+                          "<br/>${p[0].data.hours.toLocaleString()} hours`",
+        },
+        "xAxis": {
+            "type": "category",
+            "data": labels,
+            # "Sat 12 Dec 2026" -> "12 Dec" on the axis; the tooltip has the full date
+            "axisLabel": {"color": TEXT_COLOR, "hideOverlap": True,
+                          ":formatter": "v => v.split(' ').slice(1, 3).join(' ')"},
+            "axisTick": {"show": False},
+            "axisLine": {"lineStyle": {"color": GRID_COLOR}},
+        },
+        "yAxis": {
+            "type": "value",
+            "axisLabel": {"color": TEXT_COLOR},
+            "splitLine": {"lineStyle": {"color": GRID_COLOR, "width": 1, "type": "solid"}},
+        },
+        "series": [{
+            "type": "bar",
+            "data": data,
+            "barMaxWidth": 12,
+            "itemStyle": {"color": BAR_COLOR, "borderRadius": [2, 2, 0, 0]},
+        }],
+    }
+    if counts:
+        start = max(0, len(counts) - DAY_CHART_OPEN_DAYS)
+        options["dataZoom"] = [
+            {"type": "inside", "startValue": start, "endValue": len(counts) - 1},
+            {"type": "slider", "startValue": start, "endValue": len(counts) - 1, "height": 20,
+             "bottom": 8, "borderColor": GRID_COLOR, "textStyle": {"color": TEXT_COLOR},
+             "fillerColor": "rgba(29,185,84,0.25)"},
+        ]
+    return options, MONTH_CHART_HEIGHT
+
+
 def clock_counts(history, year):
     """7 x 24 grid of streams, grid[weekday][hour], weekday 0 = Monday, in UK local time.
 

@@ -22,7 +22,7 @@ SECTION_CLASSES = "w-full bg-[#121212] text-white p-4 border border-[#1DB95433]"
 # (title, render function); each is called as render(history, year) inside its card
 SECTIONS = [
     ("Top 5", dashboard_tiles.render_top),
-    ("Plays per month", dashboard_charts.render_months),
+    ("Plays over time", dashboard_charts.render_months),
     ("Listening clock", dashboard_charts.render_clock),
     ("Records", dashboard_tiles.render_records),
 ]

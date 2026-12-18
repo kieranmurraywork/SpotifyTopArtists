@@ -124,3 +124,32 @@ def when_label(ts, now=None):
         return f"Yesterday {clock}"
     year = "" if played.year == now.year else f" {played.year}"
     return f"{played:%a} {played.day} {played:%b}{year} {clock}"
+
+
+def _hours(rows):
+    return round(float(rows["ms_played"].fillna(0).sum()) / 3_600_000, 1)
+
+
+def day_plays(history, day):
+    """Every stream on one UK date ("YYYY-MM-DD"), oldest first, as on the Day chart.
+    Returns {"day", "streams", "hours", "plays": [{"time" (UK "HH:MM"), "song", "artist", "uri"}]}."""
+    date = pd.Timestamp(day)
+    # A UK date lies within the UTC dates either side of it: cut down cheaply by string first
+    low, high = f"{date - timedelta(days=1):%Y-%m-%d}", f"{date + timedelta(days=2):%Y-%m-%d}"
+    near = history[(history["ts"] >= low) & (history["ts"] < high)]
+    stamps = pd.to_datetime(near["ts"], utc=True).dt.tz_convert(UK_TZ)
+    rows = near[(stamps.dt.strftime("%Y-%m-%d") == f"{date:%Y-%m-%d}").values]
+    rows = rows.assign(_uk=stamps[rows.index]).sort_values("ts", kind="stable")
+    plays = [{"time": f"{uk:%H:%M}", "song": song, "artist": artist,
+              "uri": uri if isinstance(uri, str) and uri else None}
+             for uk, song, artist, uri in zip(rows["_uk"], rows["song"], rows["artist"], rows["uri"])]
+    return {"day": f"{date:%Y-%m-%d}", "streams": len(rows), "hours": _hours(rows), "plays": plays}
+
+
+def month_summary(history, month, songs=10, artists=5):
+    """One UTC month ("YYYY-MM"), as on the Month chart: {"month", "streams", "hours",
+    "top_songs", "top_artists"} with top_items' item dicts (counted like the form)."""
+    rows = history[history["ts"].str.startswith(month)]
+    return {"month": month, "streams": len(rows), "hours": _hours(rows),
+            "top_songs": top_items(rows, "songs", "all", songs),
+            "top_artists": top_items(rows, "artists", "all", artists)}

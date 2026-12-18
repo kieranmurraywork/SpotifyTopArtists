@@ -14,9 +14,11 @@ from spotipy import Spotify
 from spotipy.exceptions import SpotifyOauthError
 from spotipy.oauth2 import CacheFileHandler, SpotifyOAuth
 
-# One re-login is needed after "user-read-recently-played" was added (see recent_plays.py).
+# Adding a permission here needs one re-login (`uv run python recent_plays.py`): until then
+# the saved login is refused. "user-read-recently-played": recent_plays.py;
+# "user-read-playback-state": the dashboard's Now playing card (now_playing.py).
 SCOPE = ("playlist-modify-public user-top-read ugc-image-upload playlist-modify-private "
-         "user-read-recently-played")
+         "user-read-recently-played user-read-playback-state")
 
 
 CACHE_PATH = ".cache"  # the saved Spotify login

@@ -8,6 +8,7 @@ run.io_bound so the page stays responsive.
 from nicegui import app, run, ui
 
 import dashboard_stats
+import now_playing
 import spotify_lookup
 
 GREEN = "#1DB954"
@@ -120,3 +121,57 @@ async def render_recent(history):
                         ui.label(item["song"]).classes("text-sm truncate w-full")
                     ui.label(item["artist"]).classes("text-xs opacity-60 truncate w-full")
                 ui.label(when).classes("text-xs opacity-80 flex-none")
+
+
+NOW_PLAYING_SECONDS = 5  # how often the card asks for the current song (shared between tabs)
+
+
+async def render_now_playing(card):
+    """Fill `card` with what's playing now and refresh it every few seconds. The card is
+    hidden when Spotify isn't set up or the saved login lacks the permission."""
+    card.set_visibility(False)
+    body = ui.row().classes("w-full items-center no-wrap gap-3")
+    last = {"key": None}
+
+    async def refresh():
+        state = await run.io_bound(now_playing.current)
+        card.set_visibility(state != now_playing.NOT_AVAILABLE)
+        if state == now_playing.NOT_AVAILABLE:
+            return
+        key = None if state is None else (state["uri"], state["is_playing"], state["progress_ms"] // 1000)
+        if key == last["key"]:
+            return
+        last["key"] = key
+        body.clear()
+        with body:
+            if state is None or not state["title"]:
+                ui.element("div").classes("w-14 h-14 flex-none bg-[#282828] rounded")
+                text = "Nothing playing" if state is None else "Advert or private session"
+                ui.label(text).classes("opacity-60")
+                return
+            if state["cover"]:
+                ui.image(state["cover"]).classes("w-14 h-14 flex-none rounded")
+            else:
+                ui.element("div").classes("w-14 h-14 flex-none bg-[#282828] rounded")
+            with ui.column().classes("gap-0 min-w-0 grow"):
+                link = spotify_lookup.uri_to_link(state["uri"])
+                if link != "#":
+                    ui.link(state["title"], link, new_tab=True).classes(
+                        "font-bold truncate w-full text-white no-underline hover:underline")
+                else:
+                    ui.label(state["title"]).classes("font-bold truncate w-full")
+                ui.label(state["artist"] or "").classes("text-sm opacity-70 truncate w-full")
+                fraction = state["progress_ms"] / state["duration_ms"] if state["duration_ms"] else 0
+                with ui.row().classes("w-full items-center no-wrap gap-2"):
+                    ui.label(now_playing.progress_text(state["progress_ms"])).classes("text-xs opacity-60")
+                    ui.linear_progress(value=min(fraction, 1), show_value=False, color="green-6"
+                                       ).props("rounded track-color=grey-9").classes("grow")
+                    ui.label(now_playing.progress_text(state["duration_ms"])).classes("text-xs opacity-60")
+            with ui.column().classes("items-end gap-0 flex-none"):
+                ui.label("Playing" if state["is_playing"] else "Paused").classes(
+                    f"text-xs font-bold {'text-[' + GREEN + ']' if state['is_playing'] else 'opacity-60'}")
+                if state["device"]:
+                    ui.label(state["device"]).classes("text-xs opacity-60")
+
+    ui.timer(NOW_PLAYING_SECONDS, refresh)
+    await refresh()

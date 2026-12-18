@@ -125,6 +125,29 @@ async def render_recent(history):
 
 NOW_PLAYING_SECONDS = 5  # how often the card asks for the current song (shared between tabs)
 
+# Browser-side ticker: between updates it moves the time and bar on by itself every 250 ms
+# (no extra Spotify calls); each update re-syncs it. Defined once per page.
+_TICKER_JS = """
+window.nowPlayingSync = window.nowPlayingSync || (() => {
+    const cards = {};
+    const show = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    setInterval(() => {
+        for (const key in cards) {
+            const c = cards[key];
+            const fill = document.getElementById('c' + c.fill), time = document.getElementById('c' + c.time);
+            if (!fill || !time) {  // not drawn yet, or replaced: give it a few seconds, then drop it
+                if (Date.now() - c.at > 3000) delete cards[key];
+                continue;
+            }
+            const ms = Math.min(c.progress + (c.playing ? Date.now() - c.at : 0), c.duration || 0);
+            fill.style.width = (c.duration ? 100 * ms / c.duration : 0) + '%';
+            time.textContent = show(ms);
+        }
+    }, 250);
+    return (key, state) => { cards[key] = {...state, at: Date.now()}; };
+})();
+"""
+
 
 async def render_now_playing(card):
     """Fill `card` with what's playing now and refresh it every few seconds. The card is
@@ -132,16 +155,25 @@ async def render_now_playing(card):
     card.set_visibility(False)
     body = ui.row().classes("w-full items-center no-wrap gap-3")
     last = {"key": None}
+    parts = {}  # the time label and bar fill of the current song, for the ticker
+
+    def _sync(state):
+        if state and state["title"] and parts:
+            ui.run_javascript(_TICKER_JS + f"window.nowPlayingSync({card.id}, {{fill: {parts['fill'].id}, "
+                              f"time: {parts['time'].id}, progress: {int(state['progress_ms'])}, "
+                              f"duration: {int(state['duration_ms'])}, playing: {str(state['is_playing']).lower()}}});")
 
     async def refresh():
         state = await run.io_bound(now_playing.current)
         card.set_visibility(state != now_playing.NOT_AVAILABLE)
         if state == now_playing.NOT_AVAILABLE:
             return
-        key = None if state is None else (state["uri"], state["is_playing"], state["progress_ms"] // 1000)
+        key = None if state is None else (state["uri"], state["is_playing"], bool(state["title"]))
         if key == last["key"]:
+            _sync(state)  # same song and state: just re-sync the ticker's position
             return
         last["key"] = key
+        parts.clear()
         body.clear()
         with body:
             if state is None or not state["title"]:
@@ -163,15 +195,18 @@ async def render_now_playing(card):
                 ui.label(state["artist"] or "").classes("text-sm opacity-70 truncate w-full")
                 fraction = state["progress_ms"] / state["duration_ms"] if state["duration_ms"] else 0
                 with ui.row().classes("w-full items-center no-wrap gap-2"):
-                    ui.label(now_playing.progress_text(state["progress_ms"])).classes("text-xs opacity-60")
-                    ui.linear_progress(value=min(fraction, 1), show_value=False, color="green-6"
-                                       ).props("rounded track-color=grey-9").classes("grow")
+                    parts["time"] = ui.label(now_playing.progress_text(state["progress_ms"])).classes(
+                        "text-xs opacity-60 w-9 text-right")
+                    with ui.element("div").classes("grow h-1 rounded bg-[#404040] overflow-hidden"):
+                        parts["fill"] = ui.element("div").classes(f"h-full rounded bg-[{GREEN}]").style(
+                            f"width: {100 * min(fraction, 1):.2f}%")
                     ui.label(now_playing.progress_text(state["duration_ms"])).classes("text-xs opacity-60")
             with ui.column().classes("items-end gap-0 flex-none"):
                 ui.label("Playing" if state["is_playing"] else "Paused").classes(
                     f"text-xs font-bold {'text-[' + GREEN + ']' if state['is_playing'] else 'opacity-60'}")
                 if state["device"]:
                     ui.label(state["device"]).classes("text-xs opacity-60")
+        _sync(state)
 
     ui.timer(NOW_PLAYING_SECONDS, refresh)
     await refresh()

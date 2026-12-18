@@ -62,16 +62,26 @@ def fetch(get_client=recent_plays.saved_login_client):
         raise
 
 
+def _aged(value, seconds):
+    """A playing song's position moved on by `seconds` (capped at its length)."""
+    if not isinstance(value, dict) or not value["is_playing"] or seconds <= 0:
+        return value
+    progress = value["progress_ms"] + int(seconds * 1000)
+    return {**value, "progress_ms": min(progress, value["duration_ms"] or progress)}
+
+
 def current(get_client=recent_plays.saved_login_client, now=time.monotonic):
-    """fetch(), shared between tabs: a result younger than CACHE_SECONDS is reused.
-    Network errors give the last good result (or None) rather than an exception."""
+    """fetch(), shared between tabs: a result younger than CACHE_SECONDS is reused, with a
+    playing song's position moved on by its age. Network errors give the last good result
+    (or None) rather than an exception."""
     with _lock:
-        if now() - _cached["at"] < CACHE_SECONDS:
-            return _cached["value"]
+        age = now() - _cached["at"]
+        if age < CACHE_SECONDS:
+            return _aged(_cached["value"], age)
         try:
             value = fetch(get_client)
         except Exception:  # noqa: BLE001 - offline or Spotify hiccup: keep showing the last state
-            value = _cached["value"]
+            value = _aged(_cached["value"], age)
         _cached.update(at=now(), value=value)
         return value
 

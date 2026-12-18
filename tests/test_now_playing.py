@@ -62,7 +62,7 @@ def test_one_fetch_is_shared_for_a_few_seconds():
     sp = get()
     first = now_playing.current(get, now=lambda: clock[0])
     clock[0] += 1
-    assert now_playing.current(get, now=lambda: clock[0]) is first
+    assert now_playing.current(get, now=lambda: clock[0])["uri"] == first["uri"]
     assert sp.current_playback.call_count == 1
     clock[0] += now_playing.CACHE_SECONDS
     now_playing.current(get, now=lambda: clock[0])
@@ -80,3 +80,19 @@ def test_network_error_keeps_the_last_state():
 def test_progress_text():
     assert now_playing.progress_text(61_000) == "1:01"
     assert now_playing.progress_text(0) == "0:00"
+
+
+def test_shared_result_moves_on_with_its_age():
+    clock = [100.0]
+    get = client_returning(TRACK)
+    assert now_playing.current(get, now=lambda: clock[0])["progress_ms"] == 61_000
+    clock[0] += 2.5
+    assert now_playing.current(get, now=lambda: clock[0])["progress_ms"] == 63_500
+    paused = {**TRACK, "is_playing": False}
+    now_playing._cached.update(at=clock[0], value=now_playing.summarise(paused))
+    clock[0] += 2
+    assert now_playing.current(get, now=lambda: clock[0])["progress_ms"] == 61_000  # paused: still
+    near_end = now_playing.summarise({**TRACK, "progress_ms": 199_000})
+    now_playing._cached.update(at=clock[0], value=near_end)
+    clock[0] += 3
+    assert now_playing.current(get, now=lambda: clock[0])["progress_ms"] == 200_000  # capped

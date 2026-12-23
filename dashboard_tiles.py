@@ -45,10 +45,11 @@ async def render_top(history, year):
         with ui.column().classes("w-full gap-1"):
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label(heading).classes(f"font-bold text-[{GREEN}]")
-                ui.button("See more", on_click=lambda t=form_type: see_more(t, year)
-                          ).props(f"flat dense no-caps size=sm color={GREEN}")
+                if not dashboard_stats.is_range(year):  # the top-list form only knows years
+                    ui.button("See more", on_click=lambda t=form_type: see_more(t, year)
+                              ).props(f"flat dense no-caps size=sm color={GREEN}")
             if not items:
-                ui.label("No streams this year").classes("opacity-60 text-sm")
+                ui.label("No plays in this period").classes("opacity-60 text-sm")
             for rank, item in enumerate(items, start=1):
                 with ui.row().classes("w-full items-center no-wrap gap-2"):
                     ui.label(str(rank)).classes("w-4 text-sm opacity-60 text-right")
@@ -80,7 +81,7 @@ async def render_records(history, year):
     """Busiest day, longest streak and most-played song in a day (UK local dates)."""
     found = await run.io_bound(dashboard_stats.records, history, year)
     if found["busiest_day"] is None:
-        ui.label("No streams this year").classes("opacity-60")
+        ui.label("No plays in this period").classes("opacity-60")
         return
     day, streams = found["busiest_day"]
     _record_tile("Busiest day", f"{streams:,} streams", _date_text(day))

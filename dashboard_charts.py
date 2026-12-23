@@ -6,6 +6,7 @@ plain function or async (the dashboard awaits it if needed). Chart options come 
 charts.py.
 """
 import calendar
+from datetime import date
 
 from nicegui import app, run, ui
 
@@ -17,6 +18,19 @@ GREEN = "#1DB954"
 
 VIEWS = {"Month": (charts.monthly_counts, charts.months_chart),
          "Day": (charts.daily_counts, charts.days_chart)}
+
+
+SHORT_RANGE_DAYS = 62  # date ranges up to about two months open on the Day view
+
+
+def opening_view(year, saved):
+    """The view the chart opens on: the remembered one, or Day for a short date range (where
+    months would be only one to three bars)."""
+    if dashboard_stats.is_range(year):
+        start, end = (date.fromisoformat(day) for day in year)
+        if (end - start).days < SHORT_RANGE_DAYS:
+            return "Day"
+    return saved if saved in VIEWS else "Month"
 
 
 def _chart_options(history, year, view):
@@ -109,11 +123,9 @@ async def render_months(history, year):
     """Streams over time with a Month / Day switch (remembered per browser). Month: a bar
     per month (12 for a year, the whole range for "all"). Day: a bar per UK day, opening
     on the last 3 months. Counting 'all' by day takes a moment, so it runs off the event loop."""
-    view = app.storage.user.get("plays_view", "Month")
-    if view not in VIEWS:
-        view = "Month"
+    view = opening_view(year, app.storage.user.get("plays_view"))
+
     async def draw(chosen):
-        app.storage.user["plays_view"] = chosen
         options, height, keys = await run.io_bound(_chart_options, history, year, chosen)
         chart_box.clear()
         with chart_box:
@@ -123,7 +135,11 @@ async def render_months(history, year):
             _click_anywhere_in_column(chart)
             ui.label("Click a bar to see what you played").classes("text-xs opacity-60 -mt-2")
 
-    ui.toggle(list(VIEWS), value=view, on_change=lambda e: draw(e.value)).props(
+    def pick_view(event):
+        app.storage.user["plays_view"] = event.value  # only a click is remembered
+        return draw(event.value)
+
+    ui.toggle(list(VIEWS), value=view, on_change=pick_view).props(
         "dense no-caps toggle-color=green-6 text-color=grey-5").classes("-mt-1")
     chart_box = ui.column().classes("w-full")
     await draw(view)

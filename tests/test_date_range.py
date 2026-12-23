@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from charts import clock_counts, daily_counts, monthly_counts
+from dashboard_charts import opening_view
 from dashboard_stats import headline, month_summary, records, top_items, year_slice
 
 
@@ -66,3 +67,10 @@ def test_month_drilldown_stays_inside_the_range():
     for period in RANGES:
         for month, streams, _ in monthly_counts(HISTORY, period):
             assert month_summary(HISTORY, month, year=period)["streams"] == streams
+
+
+def test_short_ranges_open_on_days():
+    assert opening_view(JULY, "Month") == "Day"
+    assert opening_view(("2024-01-01", "2024-12-31"), "Month") == "Month"
+    assert opening_view(("2024-01-01", "2024-12-31"), "Day") == "Day"
+    assert opening_view(2024, None) == "Month"

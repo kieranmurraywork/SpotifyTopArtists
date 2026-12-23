@@ -68,8 +68,9 @@ def top_items(history, kind, year, n=5):
         return [{"title": artist, "subtitle": None, "count": count, "uri": None}
                 for artist, count in counts]
     column = {"songs": "song", "albums": "album"}[kind]
-    # a renamed song has one artist to be listed under, whoever each play was credited to
-    artists = (SpotifyStreamingHistory.song_artist(data) if kind == "songs" else data["artist"]).tolist()
+    # a renamed song or album has one artist to be listed under, whoever each play was credited to
+    listed_under = {"songs": SpotifyStreamingHistory.song_artist, "albums": SpotifyStreamingHistory.album_artist}
+    artists = listed_under[kind](data).tolist()
     uri_map = _latest_uri_map(data, column, artists)
     counts = Counter(zip(data[column].tolist(), artists)).most_common(n)
     return [{"title": title, "subtitle": artist, "count": count, "uri": uri_map.get((title, artist))}

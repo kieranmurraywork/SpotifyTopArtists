@@ -3,6 +3,7 @@ import glob
 import json
 import os
 from collections import Counter
+from itertools import combinations
 
 try:
     import orjson  # roughly twice as fast as json for the big history files
@@ -40,6 +41,8 @@ CACHE_INFO_FILE = os.path.join(HISTORY_BASE_DIR, "history_cache.json")
 RECENT_ARGS = () if _USING_DEFAULT_DIR else (os.path.join(HISTORY_BASE_DIR, RECENT_FILE),)
 # Bump this whenever the cleaning rules in _parse_history change, to force a rebuild.
 CACHE_VERSION = 3  # 2: keeps ms_played for the listening-hours stat; 3: drops exact duplicates
+# Two album names are one album if they share this part of the smaller one's played tracks.
+MIN_SHARED_TRACKS = 1 / 3
 STREAM_COLUMNS = ["ts", "song", "album", "artist", "uri", "ms_played"]
 
 
@@ -172,6 +175,27 @@ def _merge_spellings(history):
     return history
 
 
+def _join_names(groups):
+    """{name: the set of all names it belongs with} for groups of names that belong together.
+    Groups that have a name in common become one."""
+    joined = {}
+    for group in groups:
+        names = set()
+        for name in group:
+            names |= joined.get(name, {name})
+        for name in names:
+            joined[name] = names
+    return joined
+
+
+def _name_keys(history, column, names):
+    """The (column, artist) pair of each play that has one of these pairs, as a Series."""
+    rows = history[history[column].isin({name for name, _ in names})]
+    keys = pd.Series(list(rows[[column, "artist"]].itertuples(index=False, name=None)),
+                     index=rows.index, dtype=object)
+    return keys[keys.isin(names)]
+
+
 def _merge_renamed(history):
     """Count a song whose name changed on Spotify as one song: two names that share a track
     ID are the same recording. IDs only ever join names, never split them, because one song
@@ -191,17 +215,9 @@ def _merge_renamed(history):
         return history
 
     # Join names through the IDs they share (a name can share different IDs with different names)
-    joined = {}  # name -> the set of names it belongs with (one shared set per song)
-    for _, group in pairs.groupby("uri", sort=False):
-        names = set()
-        for name in group[["song", "artist"]].itertuples(index=False, name=None):
-            names |= joined.get(name, {name})
-        for name in names:
-            joined[name] = names
-
-    rows = history[history["song"].isin({song for song, _ in joined})]
-    keys = pd.Series(list(rows[["song", "artist"]].itertuples(index=False, name=None)), index=rows.index)
-    keys = keys[keys.isin(joined)]
+    joined = _join_names(list(group[["song", "artist"]].itertuples(index=False, name=None))
+                         for _, group in pairs.groupby("uri", sort=False))
+    keys = _name_keys(history, "song", joined)
     newest = {}  # a later play overwrites an earlier one, so each song ends on its latest name
     for name in keys.drop_duplicates(keep="last"):
         newest[id(joined[name])] = name
@@ -212,13 +228,45 @@ def _merge_renamed(history):
     return history
 
 
+def _merge_albums(history):
+    """Count an album whose name changed on Spotify ("True - Bonus Edition" -> "True") as one.
+
+    Two album names are joined when they share at least MIN_SHARED_TRACKS of the track IDs
+    played from the smaller one. A single shared ID is not enough: separate releases can have
+    a track in common. The album gets the name with the most plays (the newer one in a tie),
+    so one play under a new name doesn't rename it. As for songs, a change of credited artist
+    goes in "album_artist", and "album_names" holds all the names for searching."""
+    history = history.copy()
+    history["album_artist"] = history["artist"]
+    history["album_names"] = ""
+    has_uri = history["uri"].notna() & (history["uri"] != "")
+    pairs = history.loc[has_uri, ["uri", "album", "artist"]].drop_duplicates()
+    shared = Counter()  # (name, name) -> how many IDs they share
+    for _, group in pairs[pairs.duplicated("uri", keep=False)].groupby("uri", sort=False):
+        shared.update(combinations(sorted(group[["album", "artist"]].itertuples(index=False, name=None)), 2))
+    if not shared:
+        return history
+
+    tracks = pairs.groupby(["album", "artist"]).size()
+    joined = _join_names(names for names, count in shared.items()
+                         if count >= MIN_SHARED_TRACKS * min(tracks[name] for name in names))
+    keys = _name_keys(history, "album", joined)
+    plays = Counter(keys)
+    order = {name: position for position, name in enumerate(keys.drop_duplicates(keep="last"))}
+    best = {name: max(names, key=lambda n: (plays[n], order[n])) for name, names in joined.items()}
+    history.loc[keys.index, "album"] = [best[name][0] for name in keys]
+    history.loc[keys.index, "album_artist"] = [best[name][1] for name in keys]
+    history.loc[keys.index, "album_names"] = [" ".join(album for album, _ in sorted(joined[name])) for name in keys]
+    return history
+
+
 def load_history():
     """All counted streams as a DataFrame (columns: ts, song, album, artist, uri), oldest first.
 
     Order of preference: the copy already in memory, then the Parquet cache on disk,
     then parsing the JSON export (which also refreshes the cache). Any change to the
     export files rebuilds the cache automatically. Names differing only by capital letters
-    get one spelling here, and names sharing a track ID become one song (both after the
+    get one spelling here, and renamed songs and albums become one (all after the
     cache, as a recent play can bring a new name).
     """
     files = history_files()
@@ -250,7 +298,7 @@ def load_history():
         except (OSError, ImportError) as error:
             print(f"Couldn't save the history cache ({error}); it will be re-read next time.")
 
-    history = _merge_renamed(_merge_spellings(_merge_recent(history)))
+    history = _merge_albums(_merge_renamed(_merge_spellings(_merge_recent(history))))
     _loaded["signature"], _loaded["history"] = memory_key, history
     return history
 
@@ -259,6 +307,11 @@ def song_artist(history):
     """The artist each play's song is listed under: "song_artist" from load_history, or the
     plain artist for a history made without it."""
     return history.get("song_artist", history["artist"])
+
+
+def album_artist(history):
+    """Like song_artist, for the album each play belongs to."""
+    return history.get("album_artist", history["artist"])
 
 
 def readInStreams(year, ignore=None, only_artist=None):
@@ -290,7 +343,7 @@ def readInStreams(year, ignore=None, only_artist=None):
         "date": history["ts"].tolist(),
     }
     song_pairs = list(zip(streams["song"], song_artist(history).tolist(), streams["uri"]))
-    album_pairs = list(zip(streams["album"], streams["artist"], streams["uri"]))
+    album_pairs = list(zip(streams["album"], album_artist(history).tolist(), streams["uri"]))
     return streams, song_pairs, streams["artist"], album_pairs
 
 

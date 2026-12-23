@@ -165,11 +165,16 @@ def records(year="all"):
 
 def _matching(history, column, words, by_artist):
     """[(name, artist or None, streams)] for names containing every word, most played first."""
-    text = history[column].str.casefold()
+    text = history[column]
+    if f"{column}_names" in history:
+        text = text + " " + history[f"{column}_names"]  # a renamed album is found by its old names too
+    text = text.str.casefold()
     mask = pd.Series(True, index=history.index)
     for word in words:
         mask &= text.str.contains(word, regex=False)
     rows = history[mask]
+    if column == "album":
+        rows = rows.assign(artist=SpotifyStreamingHistory.album_artist(rows))
     keys = [column, "artist"] if by_artist else [column]
     counts = rows.groupby(keys, sort=False).size().sort_values(ascending=False, kind="stable").head(10)
     if by_artist:

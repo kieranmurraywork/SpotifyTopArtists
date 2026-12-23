@@ -172,13 +172,54 @@ def _merge_spellings(history):
     return history
 
 
+def _merge_renamed(history):
+    """Count a song whose name changed on Spotify as one song: two names that share a track
+    ID are the same recording. IDs only ever join names, never split them, because one song
+    often has several IDs (single, album, deluxe).
+
+    Every play of the song gets its newest title. A change of credited artist goes in a new
+    "song_artist" column (the artist to list the song under), so artist totals, which use
+    "artist", don't move. "song_names" holds all the names of a joined song ("" for the
+    rest), so searching for an old name still finds it. `history` is oldest first."""
+    history = history.copy()
+    history["song_artist"] = history["artist"]
+    history["song_names"] = ""
+    has_uri = history["uri"].notna() & (history["uri"] != "")
+    pairs = history.loc[has_uri, ["uri", "song", "artist"]].drop_duplicates()
+    pairs = pairs[pairs.duplicated("uri", keep=False)]  # IDs seen under more than one name
+    if pairs.empty:
+        return history
+
+    # Join names through the IDs they share (a name can share different IDs with different names)
+    joined = {}  # name -> the set of names it belongs with (one shared set per song)
+    for _, group in pairs.groupby("uri", sort=False):
+        names = set()
+        for name in group[["song", "artist"]].itertuples(index=False, name=None):
+            names |= joined.get(name, {name})
+        for name in names:
+            joined[name] = names
+
+    rows = history[history["song"].isin({song for song, _ in joined})]
+    keys = pd.Series(list(rows[["song", "artist"]].itertuples(index=False, name=None)), index=rows.index)
+    keys = keys[keys.isin(joined)]
+    newest = {}  # a later play overwrites an earlier one, so each song ends on its latest name
+    for name in keys.drop_duplicates(keep="last"):
+        newest[id(joined[name])] = name
+    history.loc[keys.index, "song"] = [newest[id(joined[name])][0] for name in keys]
+    history.loc[keys.index, "song_artist"] = [newest[id(joined[name])][1] for name in keys]
+    history.loc[keys.index, "song_names"] = [" ".join(f"{song} {artist}" for song, artist in sorted(joined[name]))
+                                             for name in keys]
+    return history
+
+
 def load_history():
     """All counted streams as a DataFrame (columns: ts, song, album, artist, uri), oldest first.
 
     Order of preference: the copy already in memory, then the Parquet cache on disk,
     then parsing the JSON export (which also refreshes the cache). Any change to the
     export files rebuilds the cache automatically. Names differing only by capital letters
-    get one spelling here (after the cache, as a recent play can bring a new spelling).
+    get one spelling here, and names sharing a track ID become one song (both after the
+    cache, as a recent play can bring a new name).
     """
     files = history_files()
     if not files:
@@ -209,9 +250,15 @@ def load_history():
         except (OSError, ImportError) as error:
             print(f"Couldn't save the history cache ({error}); it will be re-read next time.")
 
-    history = _merge_spellings(_merge_recent(history))
+    history = _merge_renamed(_merge_spellings(_merge_recent(history)))
     _loaded["signature"], _loaded["history"] = memory_key, history
     return history
+
+
+def song_artist(history):
+    """The artist each play's song is listed under: "song_artist" from load_history, or the
+    plain artist for a history made without it."""
+    return history.get("song_artist", history["artist"])
 
 
 def readInStreams(year, ignore=None, only_artist=None):
@@ -242,7 +289,7 @@ def readInStreams(year, ignore=None, only_artist=None):
         "uri": uris.where(uris.notna(), None).tolist(),  # missing URIs stay None
         "date": history["ts"].tolist(),
     }
-    song_pairs = list(zip(streams["song"], streams["artist"], streams["uri"]))
+    song_pairs = list(zip(streams["song"], song_artist(history).tolist(), streams["uri"]))
     album_pairs = list(zip(streams["album"], streams["artist"], streams["uri"]))
     return streams, song_pairs, streams["artist"], album_pairs
 
@@ -348,11 +395,15 @@ def first_plays(query, limit=10):
     if not words:
         return []
     history = load_history()
-    text = (history["song"] + " " + history["artist"]).str.casefold()
+    text = history["song"] + " " + history["artist"]
+    if "song_names" in history:
+        text = text + " " + history["song_names"]  # a renamed song is found by its old names too
+    text = text.str.casefold()
     mask = pd.Series(True, index=history.index)
     for word in words:
         mask &= text.str.contains(word, regex=False)
     matches = history[mask]
+    matches = matches.assign(artist=song_artist(matches))
     if matches.empty:
         return []
     # timestamps are ISO 8601 text, so the smallest is the earliest; history is oldest

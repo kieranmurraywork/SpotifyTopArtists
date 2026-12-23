@@ -46,11 +46,11 @@ def headline(history, year):
     return {"streams": stats["streams"], "hours": stats["hours"], "artists": stats["artists"]}
 
 
-def _latest_uri_map(history, column):
+def _latest_uri_map(history, column, artists):
     """{(name, artist): the most recent track uri} (skipping missing uris), like topSongs.
     `column` is "song" or "album"."""
     uri_map = {}
-    for name, artist, uri in zip(history[column], history["artist"], history["uri"]):
+    for name, artist, uri in zip(history[column], artists, history["uri"]):
         if isinstance(uri, str) and uri:
             uri_map[(name, artist)] = uri
     return uri_map
@@ -68,8 +68,10 @@ def top_items(history, kind, year, n=5):
         return [{"title": artist, "subtitle": None, "count": count, "uri": None}
                 for artist, count in counts]
     column = {"songs": "song", "albums": "album"}[kind]
-    uri_map = _latest_uri_map(data, column)
-    counts = Counter(zip(data[column].tolist(), data["artist"].tolist())).most_common(n)
+    # a renamed song has one artist to be listed under, whoever each play was credited to
+    artists = (SpotifyStreamingHistory.song_artist(data) if kind == "songs" else data["artist"]).tolist()
+    uri_map = _latest_uri_map(data, column, artists)
+    counts = Counter(zip(data[column].tolist(), artists)).most_common(n)
     return [{"title": title, "subtitle": artist, "count": count, "uri": uri_map.get((title, artist))}
             for (title, artist), count in counts]
 
@@ -109,7 +111,7 @@ def records(history, year):
     per_day = days.value_counts().sort_index()
     busiest = per_day.idxmax()  # first (earliest) maximum
     keyed = pd.DataFrame({"day": days.values, "song": data["song"].values,
-                          "artist": data["artist"].values})
+                          "artist": SpotifyStreamingHistory.song_artist(data).values})
     per_song = keyed.groupby(["day", "song", "artist"]).size()  # sorted by day
     (day, song, artist), plays = per_song.idxmax(), int(per_song.max())
     return {"busiest_day": (busiest, int(per_day.max())),

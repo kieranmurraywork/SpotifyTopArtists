@@ -74,12 +74,13 @@ def _month_panel(month):
                     ui.label(f"{item['count']:,}").classes("text-sm font-bold flex-none")
 
 
-async def show_period(history, view, key):
-    """A dialog with what was played on that day (every play) or in that month (top songs and artists)."""
+async def show_period(history, view, key, year="all"):
+    """A dialog with what was played on that day (every play) or in that month (top songs and
+    artists; only the days inside `year` when that is a date range)."""
     if view == "Day":
         summary = await run.io_bound(dashboard_stats.day_plays, history, key)
     else:
-        summary = await run.io_bound(dashboard_stats.month_summary, history, key)
+        summary = await run.io_bound(dashboard_stats.month_summary, history, key, year=year)
     with ui.dialog() as dialog, ui.card().classes("w-full max-w-md bg-[#181818] text-white gap-1"):
         (_day_panel if view == "Day" else _month_panel)(summary)
         ui.button("Close", on_click=dialog.close).props(f"flat no-caps color={GREEN}").classes("self-end")
@@ -117,7 +118,7 @@ async def render_months(history, year):
         chart_box.clear()
         with chart_box:
             chart = ui.echart(options).classes("w-full").style(f"height: {height}px")
-            chart.on("bar_pick", lambda e: show_period(history, chosen, keys[int(e.args)])
+            chart.on("bar_pick", lambda e: show_period(history, chosen, keys[int(e.args)], year)
                      if 0 <= int(e.args) < len(keys) else None)
             _click_anywhere_in_column(chart)
             ui.label("Click a bar to see what you played").classes("text-xs opacity-60 -mt-2")

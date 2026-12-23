@@ -1,7 +1,8 @@
 """Numbers for the dashboard, worked out from the history DataFrame (no NiceGUI, tested).
 
 `history` is the load_history() DataFrame (ts, song, album, artist, uri, ms_played).
-`year` is an int, a year string, or "all".
+`year` is an int, a year string, "all", or a date range: a (start, end) pair of UK dates
+("YYYY-MM-DD"), both included.
 """
 from collections import Counter
 from datetime import timedelta
@@ -10,11 +11,29 @@ import pandas as pd
 
 import SpotifyStreamingHistory
 
+UK_TZ = "Europe/London"
+
+
+def is_range(year):
+    """True for a (start, end) date range, False for a year or "all"."""
+    return isinstance(year, (tuple, list))
+
+
+def _uk_midnight(day):
+    """The UTC time a UK date starts, in the export's text format without the "Z", so it
+    sorts before every timestamp in that second (with or without milliseconds)."""
+    return f"{pd.Timestamp(day).tz_localize(UK_TZ).tz_convert('UTC'):%Y-%m-%dT%H:%M:%S}"
+
 
 def year_slice(history, year):
-    """The streams of one year, or all of them for "all". Uses each stream's UTC
-    timestamp year, the same rule as the top-list form (readInStreams), so the
-    dashboard's counts match the form's."""
+    """The streams of one year, all of them for "all", or those of a date range. A year
+    uses each stream's UTC timestamp year, the same rule as the top-list form
+    (readInStreams), so the dashboard's counts match the form's. A range uses UK dates;
+    UK time equals UTC at New Year, so 1 Jan to 31 Dec gives the same streams as the year."""
+    if is_range(year):
+        start, end = year
+        after_end = pd.Timestamp(end) + timedelta(days=1)
+        return history[(history["ts"] >= _uk_midnight(start)) & (history["ts"] < _uk_midnight(after_end))]
     year = str(year)
     if year == "all":
         return history
@@ -53,9 +72,6 @@ def top_items(history, kind, year, n=5):
     counts = Counter(zip(data[column].tolist(), data["artist"].tolist())).most_common(n)
     return [{"title": title, "subtitle": artist, "count": count, "uri": uri_map.get((title, artist))}
             for (title, artist), count in counts]
-
-
-UK_TZ = "Europe/London"
 
 
 def _uk_days(data):
@@ -146,10 +162,17 @@ def day_plays(history, day):
     return {"day": f"{date:%Y-%m-%d}", "streams": len(rows), "hours": _hours(rows), "plays": plays}
 
 
-def month_summary(history, month, songs=10, artists=5):
-    """One UTC month ("YYYY-MM"), as on the Month chart: {"month", "streams", "hours",
-    "top_songs", "top_artists"} with top_items' item dicts (counted like the form)."""
-    rows = history[history["ts"].str.startswith(month)]
+def month_summary(history, month, songs=10, artists=5, year="all"):
+    """One month ("YYYY-MM"), as on the Month chart: {"month", "streams", "hours",
+    "top_songs", "top_artists"} with top_items' item dicts (counted like the form).
+    A UTC month, or for a date range (`year`) the part of the UK month inside the range."""
+    if is_range(year):
+        first = pd.Timestamp(f"{month}-01")
+        start = max(first, pd.Timestamp(year[0]))
+        end = min(first + pd.offsets.MonthEnd(0), pd.Timestamp(year[1]))
+        rows = year_slice(history, (start, end))
+    else:
+        rows = history[history["ts"].str.startswith(month)]
     return {"month": month, "streams": len(rows), "hours": _hours(rows),
             "top_songs": top_items(rows, "songs", "all", songs),
             "top_artists": top_items(rows, "artists", "all", artists)}

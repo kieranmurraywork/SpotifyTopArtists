@@ -3,7 +3,7 @@ import calendar
 
 import pandas as pd
 
-from dashboard_stats import year_slice
+from dashboard_stats import is_range, year_slice
 
 BAR_COLOR = "#1DB954"   # Spotify green; passes the dark-surface colour checks
 TEXT_COLOR = "#B3B3B3"  # axis text: a text ink, never the bar colour
@@ -76,15 +76,20 @@ def monthly_counts(history, year):
     A year gives all 12 months (zeros for empty ones); "all" gives every month from
     the first to the last stream, gaps included. Uses year_slice, so the streams add
     up to the dashboard's headline count. Missing ms_played counts as 0 hours.
+    A date range uses UK months, from the range's first month to its last.
     """
     rows = year_slice(history, year)
-    if str(year) != "all":
+    key = rows["ts"].str[:7]
+    if is_range(year):
+        months = [str(p) for p in pd.period_range(year[0], year[1], freq="M")]
+        if not rows.empty:
+            key = pd.to_datetime(rows["ts"], utc=True).dt.tz_convert(CLOCK_TIMEZONE).dt.strftime("%Y-%m")
+    elif str(year) != "all":
         months = [f"{int(year):04d}-{m:02d}" for m in range(1, 13)]
     elif rows.empty:
         return []
     else:
         months = [str(p) for p in pd.period_range(rows["ts"].str[:7].min(), rows["ts"].str[:7].max(), freq="M")]
-    key = rows["ts"].str[:7]
     streams = key.value_counts()
     hours = rows["ms_played"].fillna(0).groupby(key).sum() / 3_600_000
     return [(m, int(streams.get(m, 0)), float(hours.get(m, 0.0))) for m in months]
@@ -148,10 +153,13 @@ def daily_counts(history, year):
     The year is picked by UTC year (year_slice, like the headline), then each stream is
     put on its UK date, like the Records card. UK time equals UTC in Dec/Jan, so no day
     crosses a year boundary and the days add up to the headline count. A year gives
-    every day of the year; "all" every day from the first to the last stream (gaps as 0).
+    every day of the year; "all" every day from the first to the last stream (gaps as 0);
+    a date range every day in it.
     """
     rows = year_slice(history, year)
-    if str(year) != "all":
+    if is_range(year):
+        start, end = year
+    elif str(year) != "all":
         start, end = f"{int(year):04d}-01-01", f"{int(year):04d}-12-31"
     elif rows.empty:
         return []

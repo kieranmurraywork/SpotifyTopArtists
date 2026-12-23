@@ -149,12 +149,36 @@ def _merge_recent(history):
     return merged.sort_values("ts", kind="stable", ignore_index=True)
 
 
+def _merge_spellings(history):
+    """Give names that differ only by capital letters one spelling, the most recent one, so
+    a title Spotify re-capitalised ("Dream of You" -> "Dream Of You") counts as one song.
+    Songs and albums are matched within an artist, so another artist's "HOME" stays as it is.
+    `history` is oldest first; the rows, their order and everything else stay the same."""
+    history = history.copy()
+    for column, within in (("artist", []), ("song", ["artist"]), ("album", ["artist"])):
+        # the distinct spellings, in the order they were last played
+        names = history[[*within, column]].drop_duplicates(keep="last")
+        folded = names[column].str.casefold()
+        newest = names.groupby([*(names[key] for key in within), folded])[column].transform("last")
+        changed = names[column] != newest
+        if not changed.any():
+            continue
+        new_names = dict(zip(names.loc[changed, [*within, column]].itertuples(index=False, name=None),
+                             newest[changed]))
+        candidates = history[column].isin(names.loc[changed, column])
+        rows = history.loc[candidates, [*within, column]]
+        history.loc[candidates, column] = [new_names.get(key, key[-1])
+                                           for key in rows.itertuples(index=False, name=None)]
+    return history
+
+
 def load_history():
     """All counted streams as a DataFrame (columns: ts, song, album, artist, uri), oldest first.
 
     Order of preference: the copy already in memory, then the Parquet cache on disk,
     then parsing the JSON export (which also refreshes the cache). Any change to the
-    export files rebuilds the cache automatically.
+    export files rebuilds the cache automatically. Names differing only by capital letters
+    get one spelling here (after the cache, as a recent play can bring a new spelling).
     """
     files = history_files()
     if not files:
@@ -185,7 +209,7 @@ def load_history():
         except (OSError, ImportError) as error:
             print(f"Couldn't save the history cache ({error}); it will be re-read next time.")
 
-    history = _merge_recent(history)
+    history = _merge_spellings(_merge_recent(history))
     _loaded["signature"], _loaded["history"] = memory_key, history
     return history
 

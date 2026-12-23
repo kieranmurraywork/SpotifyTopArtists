@@ -132,10 +132,11 @@ def add_recent_covers(sp, path=RECENT_FILE, n=RECENT_COVERS):
     return len(missing)
 
 
-def saved_login_client():
+def saved_login_client(**options):
     """A Spotify client from the saved login (.cache), or None if there is no valid one.
 
-    Never opens a browser or asks for input, so it is safe to run unattended (launchd)."""
+    Never opens a browser or asks for input, so it is safe to run unattended (launchd).
+    `options` go to spotipy.Spotify (e.g. retries=0)."""
     from spotipy import Spotify
 
     from main import spotify_auth
@@ -143,7 +144,7 @@ def saved_login_client():
     auth = spotify_auth(open_browser=False)
     if auth.validate_token(auth.cache_handler.get_cached_token()) is None:
         return None  # no login yet, or it lacks the recently-played scope
-    return Spotify(auth_manager=auth)
+    return Spotify(auth_manager=auth, **options)
 
 
 def log(message):

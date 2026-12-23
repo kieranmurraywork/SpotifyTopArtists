@@ -5,9 +5,12 @@ dashboard clears the container and calls it again when the year changes. It may 
 plain function or async (the dashboard awaits it if needed). Slow work must use
 run.io_bound so the page stays responsive.
 """
-from nicegui import app, run, ui
+import asyncio
+
+from nicegui import app, background_tasks, run, ui
 
 import dashboard_stats
+import missing_covers
 import now_playing
 import spotify_lookup
 
@@ -15,6 +18,8 @@ GREEN = "#1DB954"
 TOP_KINDS = [("artists", "Artists", "Artists"), ("songs", "Songs", "Songs"),
              ("albums", "Albums", "Albums")]  # (stats kind, heading, top-list form type)
 TOP_LENGTHS = [10, 25, 50]
+MAX_WAITS, MAX_WAIT_SECONDS = 3, 120  # when Spotify can't answer the picture lookups
+_filling = asyncio.Lock()  # one cover lookup at a time, so changing the period fast can't pile them up
 
 
 def see_more(form_type, year):
@@ -45,31 +50,41 @@ def top_length(saved):
     return saved if saved in TOP_LENGTHS else TOP_LENGTHS[0]
 
 
+def _picture(url, rounded):
+    if url:
+        ui.image(url).classes(f"w-9 h-9 {rounded}")
+    else:
+        ui.element("div").classes(f"w-9 h-9 bg-[#282828] {rounded}")
+
+
 def _top_row(rank, item, picture, rounded):
+    """Draws the row; returns the element holding its picture, so it can be filled in later."""
     with ui.row().classes("w-full items-center no-wrap gap-2"):
         ui.label(str(rank)).classes("w-5 text-sm opacity-60 text-right flex-none")
-        if picture:
-            ui.image(picture).classes(f"w-9 h-9 flex-none {rounded}")
-        else:
-            ui.element("div").classes(f"w-9 h-9 flex-none bg-[#282828] {rounded}")
+        with ui.element("div").classes("w-9 h-9 flex-none") as holder:
+            _picture(picture, rounded)
         with ui.column().classes("gap-0 min-w-0 grow"):
             ui.label(item["title"]).classes("text-sm truncate w-full")
             if item["subtitle"]:
                 ui.label(item["subtitle"]).classes("text-xs opacity-60 truncate w-full")
         ui.label(f"{item['count']:,}").classes("text-sm font-bold flex-none")
+    return holder
 
 
 async def render_top(history, year):
     """Top artists, songs and albums side by side, with a 10 / 25 / 50 switch (remembered per
     browser) and 'See more' for each. Longer lists scroll inside the card. Counting all years
     takes over a second, so it runs off the event loop, once for the longest list; the switch
-    only redraws."""
+    only redraws. Missing pictures are looked up afterwards and appear as they arrive."""
     rows = await run.io_bound(_top_rows, history, year, TOP_LENGTHS[-1])
+    shown = {"length": 0, "holders": {}, "filling": False}  # holders: {(list, position): (element, shape)}
+    tried = set()
 
     def draw(length):
         lists.clear()
+        shown.update(length=length, holders={})
         with lists:
-            for heading, form_type, items, pictures in rows:
+            for list_index, (heading, form_type, items, pictures) in enumerate(rows):
                 with ui.column().classes("w-full min-w-0 gap-1"):
                     with ui.row().classes("w-full items-center justify-between"):
                         ui.label(heading).classes(f"font-bold text-[{GREEN}]")
@@ -82,7 +97,51 @@ async def render_top(history, year):
                     with ui.element("div").classes(
                             "w-full flex flex-col flex-nowrap gap-1 max-h-[420px] overflow-y-auto overflow-x-hidden pr-2"):
                         for rank, (item, picture) in enumerate(zip(items[:length], pictures), start=1):
-                            _top_row(rank, item, picture, rounded)
+                            shown["holders"][list_index, rank - 1] = (_top_row(rank, item, picture, rounded), rounded)
+        if not shown["filling"]:
+            background_tasks.create(fill_pictures(), name="fill top-list pictures")
+
+    def put_pictures(found):
+        for list_index, (heading, _, items, pictures) in enumerate(rows):
+            for position, item in enumerate(items):
+                url = found.get(item["title"] if heading == "Artists" else item["uri"])
+                if not url or pictures[position]:
+                    continue
+                pictures[position] = url
+                if (list_index, position) in shown["holders"]:
+                    holder, rounded = shown["holders"][list_index, position]
+                    holder.clear()
+                    with holder:
+                        _picture(url, rounded)
+
+    async def fill_pictures():
+        """Look up the missing pictures of the rows on show, until there are none left or the
+        lists are gone (another period was picked, or the page closed). After a failure it
+        waits as long as Spotify needs and carries on, up to MAX_WAITS times."""
+        shown["filling"] = True
+        waits = 0
+        try:
+            while True:
+                async with _filling:
+                    batch = None if lists.is_deleted else missing_covers.next_batch(rows, shown["length"], tried)
+                    if batch is None:
+                        return
+                    found = await run.io_bound(missing_covers.look_up, *batch)
+                    if lists.is_deleted:
+                        return
+                    if found is not None:
+                        tried.update(batch[1])
+                        put_pictures(found)
+                        if batch[0] == "artists":
+                            await asyncio.sleep(missing_covers.SECONDS_BETWEEN_ARTIST_BATCHES)
+                        continue
+                wait = missing_covers.pause_left()
+                waits += 1
+                if not 0 < wait <= MAX_WAIT_SECONDS or waits > MAX_WAITS:
+                    return  # no Spotify login, or it asked for a long break: keep the grey squares
+                await asyncio.sleep(wait)
+        finally:
+            shown["filling"] = False
 
     def pick_length(event):
         app.storage.user["top_length"] = event.value

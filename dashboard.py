@@ -21,12 +21,12 @@ from SpotifyStreamingHistory import available_years
 GREEN = "#1DB954"
 SECTION_CLASSES = "w-full bg-[#121212] text-white p-4 border border-[#1DB95433]"
 
-# (title, render function); each is called as render(history, year) inside its card
+# (title, render function, full width?); each is called as render(history, year) inside its card
 SECTIONS = [
-    ("Top 5", dashboard_tiles.render_top),
-    ("Plays over time", dashboard_charts.render_months),
-    ("Listening clock", dashboard_charts.render_clock),
-    ("Records", dashboard_tiles.render_records),
+    ("Top lists", dashboard_tiles.render_top, True),
+    ("Plays over time", dashboard_charts.render_months, True),
+    ("Listening clock", dashboard_charts.render_clock, False),
+    ("Records", dashboard_tiles.render_records, False),
 ]
 
 
@@ -85,8 +85,8 @@ async def build_dashboard(upload_control):
             with ui.card().classes(SECTION_CLASSES + " md:col-span-2"):
                 ui.label("Recently played").classes("text-lg font-bold")
                 recent_container = ui.column().classes("w-full")
-            for title, render in SECTIONS:
-                with ui.card().classes(SECTION_CLASSES):
+            for title, render, full_width in SECTIONS:
+                with ui.card().classes(SECTION_CLASSES + (" md:col-span-2" if full_width else "")):
                     ui.label(title).classes("text-lg font-bold")
                     containers.append((ui.column().classes("w-full"), render))
         with ui.expansion("Upload a new export", icon="upload_file").classes("w-64 mt-2"):

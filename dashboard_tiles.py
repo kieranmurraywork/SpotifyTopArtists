@@ -14,6 +14,7 @@ import spotify_lookup
 GREEN = "#1DB954"
 TOP_KINDS = [("artists", "Artists", "Artists"), ("songs", "Songs", "Songs"),
              ("albums", "Albums", "Albums")]  # (stats kind, heading, top-list form type)
+TOP_LENGTHS = [10, 25, 50]
 
 
 def see_more(form_type, year):
@@ -23,11 +24,12 @@ def see_more(form_type, year):
     ui.navigate.to("/top-list")
 
 
-def _top_rows(history, year):
-    """[(heading, form type, items, [image url or None per item])] using only cached covers/photos."""
+def _top_rows(history, year, n):
+    """[(heading, form type, items, [image url or None per item])] with up to n items each,
+    using only cached covers/photos."""
     rows = []
     for kind, heading, form_type in TOP_KINDS:
-        items = dashboard_stats.top_items(history, kind, year)
+        items = dashboard_stats.top_items(history, kind, year, n)
         if kind == "artists":
             images = spotify_lookup.cached_artist_images([item["title"] for item in items])
             pictures = [images.get(item["title"]) for item in items]
@@ -38,32 +40,59 @@ def _top_rows(history, year):
     return rows
 
 
+def top_length(saved):
+    """The remembered list length if it's still offered, else the shortest."""
+    return saved if saved in TOP_LENGTHS else TOP_LENGTHS[0]
+
+
+def _top_row(rank, item, picture, rounded):
+    with ui.row().classes("w-full items-center no-wrap gap-2"):
+        ui.label(str(rank)).classes("w-5 text-sm opacity-60 text-right flex-none")
+        if picture:
+            ui.image(picture).classes(f"w-9 h-9 flex-none {rounded}")
+        else:
+            ui.element("div").classes(f"w-9 h-9 flex-none bg-[#282828] {rounded}")
+        with ui.column().classes("gap-0 min-w-0 grow"):
+            ui.label(item["title"]).classes("text-sm truncate w-full")
+            if item["subtitle"]:
+                ui.label(item["subtitle"]).classes("text-xs opacity-60 truncate w-full")
+        ui.label(f"{item['count']:,}").classes("text-sm font-bold flex-none")
+
+
 async def render_top(history, year):
-    """Top 5 artists, songs and albums for the year, with 'See more' for each.
-    Counting all years takes over a second, so it runs off the event loop."""
-    for heading, form_type, items, pictures in await run.io_bound(_top_rows, history, year):
-        with ui.column().classes("w-full gap-1"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label(heading).classes(f"font-bold text-[{GREEN}]")
-                if not dashboard_stats.is_range(year):  # the top-list form only knows years
-                    ui.button("See more", on_click=lambda t=form_type: see_more(t, year)
-                              ).props(f"flat dense no-caps size=sm color={GREEN}")
-            if not items:
-                ui.label("No plays in this period").classes("opacity-60 text-sm")
-            for rank, item in enumerate(items, start=1):
-                with ui.row().classes("w-full items-center no-wrap gap-2"):
-                    ui.label(str(rank)).classes("w-4 text-sm opacity-60 text-right")
-                    picture = pictures[rank - 1]
+    """Top artists, songs and albums side by side, with a 10 / 25 / 50 switch (remembered per
+    browser) and 'See more' for each. Longer lists scroll inside the card. Counting all years
+    takes over a second, so it runs off the event loop, once for the longest list; the switch
+    only redraws."""
+    rows = await run.io_bound(_top_rows, history, year, TOP_LENGTHS[-1])
+
+    def draw(length):
+        lists.clear()
+        with lists:
+            for heading, form_type, items, pictures in rows:
+                with ui.column().classes("w-full min-w-0 gap-1"):
+                    with ui.row().classes("w-full items-center justify-between"):
+                        ui.label(heading).classes(f"font-bold text-[{GREEN}]")
+                        if not dashboard_stats.is_range(year):  # the top-list form only knows years
+                            ui.button("See more", on_click=lambda t=form_type: see_more(t, year)
+                                      ).props(f"flat dense no-caps size=sm color={GREEN}")
+                    if not items:
+                        ui.label("No plays in this period").classes("opacity-60 text-sm")
                     rounded = "rounded-full" if heading == "Artists" else "rounded"
-                    if picture:
-                        ui.image(picture).classes(f"w-9 h-9 flex-none {rounded}")
-                    else:
-                        ui.element("div").classes(f"w-9 h-9 flex-none bg-[#282828] {rounded}")
-                    with ui.column().classes("gap-0 min-w-0 grow"):
-                        ui.label(item["title"]).classes("text-sm truncate w-full")
-                        if item["subtitle"]:
-                            ui.label(item["subtitle"]).classes("text-xs opacity-60 truncate w-full")
-                    ui.label(f"{item['count']:,}").classes("text-sm font-bold flex-none")
+                    with ui.element("div").classes(
+                            "w-full flex flex-col flex-nowrap gap-1 max-h-[420px] overflow-y-auto overflow-x-hidden pr-2"):
+                        for rank, (item, picture) in enumerate(zip(items[:length], pictures), start=1):
+                            _top_row(rank, item, picture, rounded)
+
+    def pick_length(event):
+        app.storage.user["top_length"] = event.value
+        draw(event.value)
+
+    length = top_length(app.storage.user.get("top_length"))
+    ui.toggle(TOP_LENGTHS, value=length, on_change=pick_length).props(
+        "dense no-caps toggle-color=green-6 text-color=grey-5").classes("-mt-1")
+    lists = ui.element("div").classes("grid grid-cols-1 md:grid-cols-3 gap-6 w-full")
+    draw(length)
 
 
 def _date_text(day):

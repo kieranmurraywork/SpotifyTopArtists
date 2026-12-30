@@ -210,6 +210,7 @@ export const player = {
   cued: 0,               // where the needle goes down
   song: '', artist: '', cover: '',  // '' until Spotify says what it is playing
   changed() {},          // set by the room: something above changed
+  async hush() {},       // set by the room: resolves once its own sounds are over
 
   // 0 to 1 through the record: where the arm is
   get progress() {
@@ -256,7 +257,7 @@ export const player = {
     Object.assign(player, { playing: true, ended: false, song: '', artist: '', cover: '' });
     song = null; elsewhere = false; album = null;
     player.changed();
-    const quiet = record.list ? null : dropNeedle();
+    const quiet = Promise.all([player.hush(), record.list ? null : dropNeedle()]);
     if (status !== 'connected') { if (record.list) stopped(WHY_SILENT[status]); else notice(WHY_SILENT[status]); return; }
     if (!record.uri) { stopped("This record isn't on Spotify any more, so it can't be played."); return; }
     const [ready, tracks] = await Promise.all([

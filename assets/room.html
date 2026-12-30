@@ -10,6 +10,7 @@
   canvas { position: fixed; inset: 0; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
   #back { position: fixed; top: 16px; left: 16px; }
+  #chatter { position: fixed; top: 60px; left: 16px; padding: 5px 14px; font-size: .8rem; }
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button, #panel select { pointer-events: auto; }
@@ -19,7 +20,7 @@
   body:not([data-spot=jukebox]) #juke { display: none; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
-  #boxes button[aria-pressed=true], #juke-shuffle[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #boxes button[aria-pressed=true], #chatter[aria-pressed=true], #juke-shuffle[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
   #controls, #juke { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -55,16 +56,17 @@
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
   .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  :is(#back, #places, #music, #panel) { transition: opacity .3s; }
-  body.listening :is(#back, #places, #music, #panel) { opacity: 0; transition-duration: 2s; }
-  body:is(.listening, .waking) :is(#back, #places, #music, #panel, #panel *, #music *) { pointer-events: none; }
+  :is(#back, #chatter, #places, #music, #panel) { transition: opacity .3s; }
+  body.listening :is(#back, #chatter, #places, #music, #panel) { opacity: 0; transition-duration: 2s; }
+  body:is(.listening, .waking) :is(#back, #chatter, #places, #music, #panel, #panel *, #music *) { pointer-events: none; }
   body.listening, body.listening canvas { cursor: none !important; }
-  @media (prefers-reduced-motion: reduce) { :is(#back, #places, #music, #panel) { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { :is(#back, #chatter, #places, #music, #panel) { transition: none !important; } }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <a id="back" class="button" href="/dashboard">← Dashboard</a>
+<button id="chatter" aria-pressed="true" title="Quiet voices while no music is on" hidden>Room sound</button>
 <div id="music">
   <a id="connect" class="button" href="/room/connect" hidden>Connect Spotify</a>
   <div id="deck" hidden>

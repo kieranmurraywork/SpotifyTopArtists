@@ -11,6 +11,7 @@ const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.m
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
 const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
 const { buildCalendar } = await import(`./room_calendar.js${new URL(import.meta.url).search}`);
+const { chatter } = await import(`./room_chatter.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -670,6 +671,7 @@ function playOrPause() {
     else if (!player.toggle()) player.start(onDeck(), onDeck().from);
   }
 }
+player.hush = chatter.hush;
 player.changed = () => { if (records.length) describe(); };
 
 // ---------- movement ----------
@@ -1125,6 +1127,7 @@ function frame(now) {
   jukebox.move(dt, calm ? 40 : 11);
   if (!calm) jukebox.scroll(dt);
   lightUp(dt);
+  chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   moveCamera(dt);
   for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
@@ -1291,6 +1294,10 @@ function listen() {
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
+  const showChatter = () => $('chatter').setAttribute('aria-pressed', chatter.on);
+  $('chatter').onclick = () => { chatter.on = !chatter.on; showChatter(); };
+  showChatter();
+  for (const type of ['pointerup', 'keydown']) addEventListener(type, () => chatter.wake(), true);
   $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);
   $('next').onclick = () => step(1);
@@ -1323,7 +1330,7 @@ try {
     watchForStirring();
     listen();
     fillJukebox();
-    $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
+    $('chatter').hidden = $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');
   }

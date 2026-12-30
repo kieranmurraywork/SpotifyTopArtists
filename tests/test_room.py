@@ -119,6 +119,20 @@ def test_achievements_match_the_dashboard(fake_history):
         {"label": "Longest streak", "value": "1 day", "detail": "Mon 1 May 2023"}]
 
 
+def test_achievements_of_one_year_match_the_dashboard(fake_history):
+    found = room.achievements(fake_history, "2024", look_up=no_spotify)
+    for shown, kind in zip(found["top"], ("artists", "albums", "songs"), strict=True):
+        top = dashboard_stats.top_items(fake_history, kind, "2024", 1)[0]
+        assert (shown["title"], shown["plays"]) == (top["title"], top["count"])
+    records = dashboard_stats.records(fake_history, "2024")
+    hours, busiest, streak = found["facts"]
+    assert hours["value"] == f"{dashboard_stats.headline(fake_history, '2024')['hours']:,}" and hours["detail"] == "in 2024"
+    assert busiest["value"] == f"{records['busiest_day'][1]:,} streams" and "2024" in busiest["detail"]
+    assert streak["value"].split()[0] == f"{records['streak'][2]:,}"
+    assert room.achievements(fake_history, "1999", look_up=no_spotify) is None
+    assert room.achievements(fake_history, "20", look_up=no_spotify) is None
+
+
 def test_achievements_ask_spotify_only_for_unsaved_pictures(fake_history, monkeypatch):
     saved = {"spotify:track:a2": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
     monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})

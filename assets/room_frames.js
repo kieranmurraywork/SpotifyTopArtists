@@ -4,14 +4,17 @@ export const FRAMES = { x: 33.8, y: 8, z: 23.7, w: 11, h: 9.2 };  // the middle 
 
 const WIDE = 3.4, GAP = .4, TOP = 5.7, FACT = 3.1, SCALE = 200;  // SCALE: pixels to a unit
 
-// found: what /room/achievements.json says. Returns { group, words } (words: the same in text, a line per frame)
-export function buildFrames({ THREE, scene, drawn, write }, found) {
+// found: what /room/achievements.json says. year: 'all' or the year they are
+// for. Returns { group, year, words (the same in text, a line per frame), takeDown() }
+export function buildFrames({ THREE, scene, drawn, write }, found, year) {
+  let up = true;
   const group = new THREE.Group(), wood = new THREE.MeshBasicMaterial({ color: 0x4a2812 });
   const plays = item => `${item.plays.toLocaleString('en-GB')} ${item.plays === 1 ? 'play' : 'plays'}`;
 
   const hang = (column, y, height, paint) => {
     const face = new THREE.MeshBasicMaterial();
     const show = picture => {
+      if (!up) return;
       face.map?.dispose();
       face.map = drawn(WIDE * SCALE, height * SCALE, (c, w, h) => {
         const g = c.createLinearGradient(0, 0, 0, h);
@@ -45,7 +48,7 @@ export function buildFrames({ THREE, scene, drawn, write }, found) {
       } else {
         c.globalAlpha = .5; text(c, item.title[0].toUpperCase(), top + side * .3, side * .4, 700, '#c08a48', 1, w); c.globalAlpha = 1;
       }
-      let y = text(c, `MOST STREAMED ${item.kind.toUpperCase()}`, top + side + 34, 32, 650, '#d9a05a', 1, w) + 10;
+      let y = text(c, `MOST STREAMED ${item.kind.toUpperCase()}${year === 'all' ? '' : ` · ${year}`}`, top + side + 34, 32, 650, '#d9a05a', 1, w) + 10;
       y = text(c, item.title, y, 52, 700, '#f3e6d2', 2, w);
       if (item.by) text(c, item.by, y + 2, 34, 400, '#c9b59a', 1, w);
       text(c, plays(item), h - 104, 44, 650, '#ffc27a', 1, w);
@@ -68,5 +71,12 @@ export function buildFrames({ THREE, scene, drawn, write }, found) {
   scene.add(group);
   const words = [...found.top.map(item => `Most streamed ${item.kind}: ${item.title}${item.by ? ` by ${item.by}` : ''}, ${plays(item)}`),
                  ...found.facts.map(({ label, value, detail }) => `${label}: ${value}, ${detail}`)];
-  return { group, words };
+  return { group, year, words, takeDown() {
+    up = false;
+    scene.remove(group);
+    for (const mesh of group.children) {
+      mesh.geometry.dispose();
+      for (const material of mesh.material) { material.map?.dispose(); material.dispose(); }
+    }
+  } };
 }

@@ -379,6 +379,7 @@ async function turnTo(wanted) {
     const lists = await ask('&saved_only=true');
     if (mine !== turnedTo) return;
     year = wanted;
+    hangFrames(wanted).catch(console.warn);
     putBack();
     for (const which of boxes) which.next = lists[which.kind].map(data => ({ ...data, year: wanted }));
     if (!boxes.some(which => lists[which.kind].some(data => !data.cover || !data.uri))) return lists;
@@ -499,10 +500,11 @@ const inHand = () => records.find(record => record.heldWanted && !record.deckWan
 const onDeck = () => records.find(record => record.deckWanted);
 const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
+const listeningIn = when => `Your listening, ${when === 'all' ? 'all time' : when}`;
 const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
   chair: ['', 'Drag to look around. Click the records to get up.'],
-  frames: ['Your listening, all time', 'Click anywhere else to go back'],
+  get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
 };
 const pauseWord = () => (player.ended ? 'Play again' : player.playing ? 'Pause' : 'Play');
 const count = (n, thing) => `${n.toLocaleString('en-GB')} ${thing}${n === 1 ? '' : 's'}`;
@@ -930,11 +932,22 @@ function watchForStirring() {
 
 // ---------- your awards ----------
 let frames = null;  // on the wall by the bar once their numbers arrive; without them the room is the same
-async function hangFrames() {
-  const response = await fetch('/room/achievements.json');
+// The awards of a year, or of all time. The old ones stay up until these and their pictures are here.
+async function hangFrames(wanted) {
+  const response = await fetch(`/room/achievements.json?year=${wanted}`);
   const found = response.ok ? await response.json() : null;
-  if (!found) return;
-  frames = buildFrames({ THREE, scene, drawn, write }, found);
+  if (!found || year !== wanted) return;
+  const fetched = found.top.filter(item => item.picture).map(item => new Promise(done => {
+    const picture = new Image();
+    picture.crossOrigin = 'anonymous';
+    picture.onload = picture.onerror = done;
+    picture.src = item.picture;
+  }));
+  await Promise.race([Promise.all(fetched), new Promise(done => setTimeout(done, 3000))]);
+  if (year !== wanted) return;
+  frames?.takeDown();
+  frames = buildFrames({ THREE, scene, drawn, write }, found, wanted);
+  $('awards').setAttribute('aria-label', listeningIn(wanted));
   $('awards').replaceChildren(...frames.words.map(words => Object.assign(document.createElement('li'), { textContent: words })));
   $('to-frames').hidden = false;
   describe();
@@ -1309,7 +1322,6 @@ try {
     showYear();
     watchForStirring();
     listen();
-    hangFrames().catch(console.warn);
     fillJukebox();
     $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {

@@ -1246,6 +1246,7 @@ function frame(now) {
   lightUp(dt);
   driftWisps(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
+  chatter.rain(outside.raining, spot === 'window');
   moveCamera(dt);
   const { title } = outside;
   outside.update(dt);

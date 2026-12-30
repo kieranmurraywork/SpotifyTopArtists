@@ -12,6 +12,7 @@ const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(impor
 const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
 const { buildCalendar } = await import(`./room_calendar.js${new URL(import.meta.url).search}`);
 const { chatter } = await import(`./room_chatter.js${new URL(import.meta.url).search}`);
+const { buildWindow, WINDOW } = await import(`./room_window.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -534,9 +535,11 @@ const onDeck = () => records.find(record => record.deckWanted);
 const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
 const listeningIn = when => `Your listening, ${when === 'all' ? 'all time' : when}`;
+let outside;  // the window and its sky
 const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
   chair: ['', 'Drag to look around. Click the records to get up.'],
+  get window() { return [outside.sky.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
 };
 const pauseWord = () => (player.ended ? 'Play again' : player.playing ? 'Pause' : 'Play');
@@ -856,6 +859,12 @@ const spots = {
     const down = y - back * tan * .07;  // a little low, so the words at the bottom of the screen don't cover them
     return { ...lookFrom(x - back, down - sway.y * .3 * drift, z + sway.x * .5 * drift, x, down, z), view, near: back + 14, far: back + 70 };
   },
+  window() {
+    const { x, y, w, h } = WINDOW, view = 40, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2));
+    const back = Math.min(29, Math.max(h * 1.4 / tan, w * 1.2 / (tan * camera.aspect))), drift = calm ? 0 : 1;
+    const down = y - back * tan * .06;  // as for the frames
+    return { ...lookFrom(x - sway.x * .8 * drift, down - sway.y * .4 * drift, ROOM.right - back, x, down, ROOM.right), view, near: back + 14, far: back + 70 };
+  },
   jukebox() {
     const view = 36, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), face = JUKEBOX.x - JUKEBOX.deep / 2;
     const back = Math.max(14.5, JUKEBOX.wide * 1.1 / (tan * camera.aspect)), drift = calm ? 0 : 1;
@@ -870,8 +879,8 @@ const spots = {
              view: RECORDS_VIEW, near: distance + 14, far: distance + 60 };
   },
 };
-let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames or the jukebox
-const SIDE_TRIPS = ['frames', 'jukebox'];
+let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames, the jukebox or the window
+const SIDE_TRIPS = ['frames', 'jukebox', 'window'];
 // Where you look from the armchair, in radians left/right and up/down of straight ahead, on its way to `to`
 const looking = { across: 0, up: 0, to: { across: 0, up: 0 } };
 function lookAround(across, up) {
@@ -1165,6 +1174,7 @@ function frame(now) {
   lightUp(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   moveCamera(dt);
+  if (!calm) outside.drift(now / 1000);
   for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
@@ -1186,15 +1196,15 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, calendar.group, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, calendar.group, outside.group, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
   if (spot === 'jukebox' && top === jukebox.group) return { playlist: jukebox.hit(hit) };
-  if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : 'records' };
-  if (top === sideboard || top === jukebox.group) return {};
+  if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : top === outside.group ? 'window' : 'records' };
+  if ([sideboard, jukebox.group, outside.group].includes(top)) return {};
   if (top === deck) return { deck: true };
   if (top === calendar.group) return { year: calendar.hit(hit, first.uv), calendar: true };
   if (top.userData.box) return { box: top.userData.box };
@@ -1219,7 +1229,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && !['frames', 'window'].includes(spot) ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1248,7 +1258,7 @@ function listen() {
     if (moved) { if (flicking()) goTo(Math.round(active.target)); else if (flippingLists()) turnJukebox(Math.round(jukebox.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
-    if (spot === 'frames') { if (clicked.place !== 'frames') go(cameFrom); return; }
+    if (['frames', 'window'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
     if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
     if (clicked.calendar && !hand) { if (clicked.year && clicked.year !== $('year').value) turnTo(clicked.year); }
@@ -1282,7 +1292,7 @@ function listen() {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
     const onButton = e.target.closest?.('button, a');
-    const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox' }[e.key];
+    const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox', 6: 'window' }[e.key];
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
     if (SIDE_TRIPS.includes(spot) && e.key === 'Escape') { go(cameFrom); return; }
@@ -1351,6 +1361,7 @@ buildBar();
 buildTurntable();
 calendar = buildCalendar({ THREE, scene, drawn });
 lightIncense();
+outside = buildWindow({ THREE, scene, drawn, ROOM });
 shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
 jukebox = Object.assign(buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();

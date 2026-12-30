@@ -1,7 +1,7 @@
 // The murmur of a late-night bar, from a recording: people talking before a concert at La Fontaine, a jazz bar in
 // Copenhagen (by Eightmate, freesound.org/s/573840, public domain). Spotify doesn't allow other sounds over its
 // music, so this is silent while anything is on.
-const LOUD = .2;                             // how much of the recording's own volume: very quiet
+const LOUD = .08;                            // how much of the recording's own volume: very quiet
 const PART = { from: 5, to: 100, join: 3 };  // seconds of it to use: past its quiet start, before a loud knock; join: the overlap
 const FADE_IN = 4, FADE_OUT = .6, REST = 2;  // seconds; REST: the quiet after the music before the room comes back
 

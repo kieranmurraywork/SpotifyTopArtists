@@ -5,11 +5,13 @@ const { THREE } = bundle;
 // same ?v= as this file, so the browser never mixes an old copy with a new one
 const { connect, player, fetchTracks, notice } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
+const { buildRoom, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
+
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
 const LEAN_FORWARD = 0.67, LEAN_BACK = -0.27; // radians
 const LIFT = 1.0;                             // how far the record you're on stands proud of the others
-const WALL_Z = -8;
+const WALL_Z = ROOM.left;                       // the wall behind the records
 const DISC = SLEEVE * .475;                   // a disc's radius
 const AMBER = 0xffa64d;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -122,7 +124,7 @@ const canvas = renderer.domElement;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0706);
 scene.fog = new THREE.Fog(0x0b0706, 14, 30);
-const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 60);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 120);
 scene.add(camera);
 
 const flickering = [];  // {light or sprite, base, seed}
@@ -141,6 +143,7 @@ function glow(x, y, z, size, strength = 1) {
   scene.add(sprite);
   return sprite;
 }
+glow.texture = glowTexture;
 
 function box(w, h, d, x, y, z, material, parent = scene) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -150,40 +153,22 @@ function box(w, h, d, x, y, z, material, parent = scene) {
   return mesh;
 }
 
+const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
+  buildRoom({ THREE, scene, box, drawn, wood, glow });
   const counterWood = wood('#2b160d', '#0d0502', 260);
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;
-  counterWood.repeat.set(3, 3);
-  box(44, 0.5, 14, 0, -0.25, 0.8, new THREE.MeshPhongMaterial({ map: counterWood, specular: 0x5a4030, shininess: 45 }));
+  counterWood.repeat.set(2, 2);
+  box(16.4, .5, 1, 0, -.25, .5, new THREE.MeshPhongMaterial({ map: counterWood, specular: 0x5a4030, shininess: 45 }), sideboard);
+  const body = box(15.8, -ROOM.floor - .5, .96, 0, (ROOM.floor - .5) / 2, .48,
+                   new THREE.MeshLambertMaterial({ map: wood('#3a1c0f', '#120603'), emissive: 0x1c0b05 }), sideboard);
+  body.castShadow = false;
+  const seam = new THREE.MeshBasicMaterial({ color: 0x0c0402 }), pull = new THREE.MeshBasicMaterial({ color: 0x8a6030 });
+  for (const x of [-3.95, 0, 3.95]) box(.07, 6.6, .01, x, -4, .966, seam, sideboard);
+  for (const x of [-4.5, -.5, .5, 4.5]) box(.14, .7, .02, x, -3.4, .975, pull, sideboard);
+  sideboard.position.set(1.4, 0, ROOM.left);
+  scene.add(sideboard);
 
-  // panelled back wall with a rail, behind the counter
-  const panel = new THREE.MeshLambertMaterial({ color: 0x2a1210 });
-  const trim = new THREE.MeshLambertMaterial({ color: 0x1b0c08 });
-  const wall = [box(50, 16, .3, 0, 2, WALL_Z - .3, panel)];
-  for (let x = -22; x <= 22; x += 2.2) wall.push(box(.12, 16, .14, x, 2, WALL_Z - .1, trim));
-  for (const mesh of wall) mesh.castShadow = mesh.receiveShadow = false;  // the lamp's shadows don't reach it
-
-  // two sagging strings of small bulbs
-  const bulb = new THREE.SphereGeometry(.07, 12, 8);
-  const lit = new THREE.MeshBasicMaterial({ color: 0xffe0b0 });
-  const wire = new THREE.LineBasicMaterial({ color: 0x080403 });
-  for (const [height, sag, offset] of [[3.2, .75, 0], [1.9, .6, 2.4]]) {
-    for (let span = -3; span < 3; span++) {
-      const points = [];
-      for (let i = 0; i <= 24; i++) {
-        const t = i / 24;
-        points.push(new THREE.Vector3(offset + (span + t) * 5, height - sag * 4 * t * (1 - t), WALL_Z + .35));
-      }
-      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), wire));
-      for (let i = 2; i <= 24; i += 4) {
-        const mesh = new THREE.Mesh(bulb, lit);
-        mesh.position.copy(points[i]).y -= .1;
-        scene.add(mesh);
-        flickering.push({ glow: glow(mesh.position.x, mesh.position.y, mesh.position.z + .1, 1.1, .75),
-                          base: .75, depth: .06, seed: Math.random() * 100 });
-      }
-    }
-  }
   const wallLight = new THREE.PointLight(AMBER, 34, 24, 1.6);  // what the bulbs throw on the wall and counter
   wallLight.position.set(1.5, 2.6, WALL_Z + 2.6);
   scene.add(wallLight);
@@ -531,10 +516,16 @@ const inHand = () => records.find(record => record.heldWanted && !record.deckWan
 const onDeck = () => records.find(record => record.deckWanted);
 const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
+const PLACES = {  // what to say away from the records
+  door: ['The record room', 'Your top albums and songs, on the left'],
+};
 function describe() {
   if (!current()) return;
+  document.body.dataset.spot = spot;
+  for (const button of $('places').children) button.setAttribute('aria-pressed', button.value === spot);
   const record = current(), hand = inHand(), playing = onDeck();
-  message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
+  if (PLACES[spot]) message(...PLACES[spot]);
+  else message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
   $('previous').disabled = record.index === 0;
   $('next').disabled = record.index === active.records.length - 1;
   for (const { kind } of boxes) $(kind).setAttribute('aria-pressed', kind === active.kind);
@@ -543,7 +534,7 @@ function describe() {
   $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = hand ? hand.flipped && hand.tracks?.length
+  $('hint').textContent = spot === 'door' ? 'Click the records to walk over to them.' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
     : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
@@ -666,7 +657,7 @@ const HELD_DISTANCE = 5;
 
 const shown = { position: new THREE.Vector3(), turn: new THREE.Quaternion() };  // where the sleeve stands while its record plays
 const Z = new THREE.Vector3(0, 0, 1), flat = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
-const landing = new THREE.Vector3(), spot = new THREE.Vector3(), spun = new THREE.Quaternion();
+const landing = new THREE.Vector3(), spun = new THREE.Quaternion();
 
 function place(record) {
   const { position, scale, front, group } = record.box;
@@ -776,6 +767,43 @@ function advance(dt) {
   return busy;
 }
 
+// ---------- where you are ----------
+// Fixed places to be, and a glide between them. Each gives the camera a position, a direction, a field of view
+// and how far the haze starts and ends.
+const LOOK = new THREE.Object3D();  // only used to work out directions
+const lookFrom = (x, y, z, atX, atY, atZ) => {
+  LOOK.position.set(x, y, z);
+  LOOK.up.set(0, 1, 0);
+  const m = new THREE.Matrix4().lookAt(LOOK.position, new THREE.Vector3(atX, atY, atZ), LOOK.up);
+  return { position: LOOK.position.clone(), turn: new THREE.Quaternion().setFromRotationMatrix(m) };
+};
+const RECORDS_VIEW = 35;  // the field of view at the records: everything there is sized for it
+const spots = {
+  door() {
+    const wide = camera.aspect > 1.1, drift = calm ? 0 : 1;
+    return { ...lookFrom(-19.6 + sway.x * .5 * drift, 8 - sway.y * .3 * drift, 19 + sway.x * .5 * drift, wide ? 9 : 6, -.4, wide ? 5.5 : 2.5),
+             view: wide ? 52 : 68, near: 34, far: 110 };
+  },
+  records() {
+    const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
+    return { ...lookFrom(focus.x + Math.sin(around) * Math.cos(up) * distance, focus.y + Math.sin(up) * distance,
+                         focus.z + Math.cos(around) * Math.cos(up) * distance, focus.x, focus.y, focus.z),
+             view: RECORDS_VIEW, near: distance + 14, far: distance + 60 };
+  },
+};
+let spot = 'door';
+const glide = { from: null, done: 1 };  // from: the view you left
+
+function go(place) {
+  if (place === spot) return;
+  putBack();
+  glide.from = { position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
+                 near: scene.fog.near, far: scene.fog.far };
+  glide.done = calm ? 1 : 0;
+  spot = place;
+  describe();
+}
+
 const pointer = { x: 0, y: 0 }, sway = { x: 0, y: 0 };
 let distance = 10;
 const focus = new THREE.Vector3();
@@ -786,7 +814,7 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(2.4e6 / (width * height)))));
   renderer.setSize(width, height);
   camera.aspect = width / height;
-  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const tan = Math.tan(THREE.MathUtils.degToRad(RECORDS_VIEW / 2));
   const wide = camera.aspect > 1.1;  // turntable beside the crate; on a narrow screen, in front of it
   if (wide) {
     distance = Math.max(11.8, 12.7 / (2 * tan * camera.aspect) + 1);
@@ -800,15 +828,15 @@ function resize() {
   } else {
     distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
     focus.set(0, -.1, 1);
-    albums.goal.set(active === albums ? 0 : -8, 0, 0);
-    songs.goal.set(active === songs ? 0 : 8, 0, .8);
+    albums.goal.set(active === albums ? 0 : -4.7, 0, 0);
+    songs.goal.set(active === songs ? 0 : 4.7, 0, .8);
     deck.position.set(0, 0, 4.3);
     shown.position.set(0, 1.5, WALL_Z + .75);
     stand.position.set(0, 1.25, WALL_Z + .5);
-    dial.position.set(40, 0, 0);  // no room for it: the year is still in the list below
+    dial.position.set(0, -60, 0);  // no room for it: the year is still in the list below
   }
   shown.turn.setFromAxisAngle(X, -.1);
-  scene.fog.near = distance + 4; scene.fog.far = distance + 20;     // never haze over the crate itself
+  sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
   const seen = 2 * tan * HELD_DISTANCE;                             // height in view where a record is held
   heldScale = Math.min(seen * .6, seen * camera.aspect * .9 / 1.43) / SLEEVE;
   heldRise = seen * .1;
@@ -819,10 +847,18 @@ function moveCamera(dt) {
   const ease = 1 - Math.exp(-4 * dt);
   sway.x += (pointer.x - sway.x) * ease;
   sway.y += (pointer.y - sway.y) * ease;
-  const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
-  camera.position.set(Math.sin(around) * Math.cos(up), Math.sin(up), Math.cos(around) * Math.cos(up)).multiplyScalar(distance);
-  camera.position.add(focus);
-  camera.lookAt(focus);
+  const view = spots[spot]();
+  if (glide.done < 1) {
+    glide.done = Math.min(1, glide.done + dt / 2.4);
+    const t = smooth(glide.done), { from } = glide;
+    view.position.lerpVectors(from.position, view.position, t);
+    view.turn.slerpQuaternions(from.turn, view.turn, t);
+    for (const each of ['view', 'near', 'far']) view[each] = mix(from[each], view[each], t);
+  }
+  camera.position.copy(view.position);
+  camera.quaternion.copy(view.turn);
+  scene.fog.near = view.near; scene.fog.far = view.far;
+  if (camera.fov !== view.view) { camera.fov = view.view; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
 }
 
@@ -864,12 +900,14 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, dial, ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, dial, sideboard, ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
+  if (spot !== 'records') return { any: true };
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
+  if (top === sideboard) return {};
   if (top === deck) return { deck: true };
   if (top === dial) return { dial: first.point.x < dial.position.x ? -1 : 1 };
   if (top.userData.box) return { box: top.userData.box };
@@ -885,6 +923,7 @@ function pick(event) {
 
 function listen() {
   let drag = null, wheelRest = 0;
+  const flicking = () => spot === 'records' && !inHand();
   const reach = e => { const { box: under } = pick(e); if (under && !inHand()) use(under); };  // flick the box you're pointing at
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -893,13 +932,13 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'door' ? (pick(e).any ? 'pointer' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
-      reach({ clientX: drag.x, clientY: drag.y });
+      if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
       drag.from = active.target;
     }
-    if (drag.moved && !inHand()) {  // pull towards you = next record
+    if (drag.moved && flicking()) {  // pull towards you = next record
       canvas.classList.add('dragging');
       active.target = clamp(drag.from + (e.clientY - drag.y) / 45, 0, active.records.length - 1);
       describe();
@@ -910,9 +949,10 @@ function listen() {
     const { moved } = drag;
     drag = null;
     canvas.classList.remove('dragging');
-    if (moved) { if (!inHand()) goTo(Math.round(active.target)); return; }
+    if (moved) { if (flicking()) goTo(Math.round(active.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
+    if (spot !== 'records') { if (clicked.any) go('records'); return; }
     if (clicked.dial) turnBy(clicked.dial);
     else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
@@ -926,7 +966,8 @@ function listen() {
 
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    if (inHand() || drag) return;
+    if (spot === 'door' && Math.abs(e.deltaY) > 4) go('records');
+    if (!flicking() || drag || glide.done < 1) return;
     if (!wheelRest) reach(e);
     const pixels = e.deltaY * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 400 : 1);
     active.target = clamp(active.target + clamp(pixels / 110, -1, 1), 0, active.records.length - 1);
@@ -941,6 +982,12 @@ function listen() {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
     const onButton = e.target.closest?.('button, a');
+    const place = { 1: 'door', 2: 'records' }[e.key];
+    if (place) { go(place); return; }
+    if (spot !== 'records' && !['p', 't'].includes(e.key)) {  // any flicking key walks over to the records
+      if (/^(Arrow|Home|End)/.test(e.key) || (!onButton && ['Enter', ' '].includes(e.key))) { e.preventDefault(); go('records'); }
+      return;
+    }
     if (['ArrowRight', 'ArrowDown'].includes(e.key)) step(1);
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
     else if (e.key === 'Home') goTo(0);
@@ -957,6 +1004,7 @@ function listen() {
     e.preventDefault();
   });
   for (const which of boxes) $(which.kind).onclick = () => use(which);
+  for (const button of $('places').children) button.onclick = () => go(button.value);
   $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);
   $('next').onclick = () => step(1);
@@ -983,7 +1031,7 @@ try {
   if (lists.albums.length) {
     $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
     listen();
-    $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
+    $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');
   }

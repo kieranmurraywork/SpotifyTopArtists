@@ -13,6 +13,9 @@
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button, #panel select { pointer-events: auto; }
+  #places { position: fixed; top: 16px; left: 160px; display: flex; gap: 6px; }
+  #places button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
   #boxes { display: inline-flex; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
   #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
@@ -38,6 +41,7 @@
   #notice { margin: 0; font-size: .8rem; line-height: 1.35; background: #0b0706cc; border-radius: 10px; padding: 6px 10px; }
   @media (max-width: 700px) {  /* leave the screen to the records */
     #hint { display: none; }
+    #places { position: static; justify-content: center; margin-bottom: 8px; }
     #title, #detail, #deck p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #title { font-size: 1.1rem; }
     #music { max-width: 200px; top: 12px; }
@@ -69,6 +73,10 @@
   <p id="notice" role="status" hidden></p>
 </div>
 <div id="panel">
+  <div id="places" role="group" aria-label="Where you are" hidden>
+    <button value="door">Door</button>
+    <button value="records">Records</button>
+  </div>
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>

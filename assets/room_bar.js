@@ -1,0 +1,144 @@
+// The room around the records. Seen from the door: the records are on a sideboard along the left wall
+// (z = WALL_Z), the bar is across the far end (+x), and the armchair is in the near left corner (-x).
+// One unit is four inches, and y = 0 is the top of the sideboard.
+// Most of the light here is painted on rather than worked out for every frame: that is what keeps it smooth.
+export const ROOM = { left: -5.6, right: 30, door: -22, bar: 34, floor: -7.5, ceiling: 15.5 };
+
+export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
+  const wide = ROOM.bar - ROOM.door, deep = ROOM.right - ROOM.left, high = ROOM.ceiling - ROOM.floor;
+  const middle = { x: (ROOM.bar + ROOM.door) / 2, y: (ROOM.ceiling + ROOM.floor) / 2, z: (ROOM.right + ROOM.left) / 2 };
+  const plain = options => new THREE.MeshBasicMaterial(options);
+
+  // A surface `w` by `h` units with pools of lamplight painted on: [across, down, radius, strength] in units
+  const painted = (w, h, base, pools, details = () => {}) => {
+    const scale = 2048 / Math.max(w, h);
+    return drawn(Math.round(w * scale), Math.round(h * scale), (c, cw, ch) => {
+      c.fillStyle = base; c.fillRect(0, 0, cw, ch);
+      details(c, scale, cw, ch);
+      c.globalCompositeOperation = 'lighter';
+      for (const [x, y, radius, strength] of pools) {
+        const g = c.createRadialGradient(x * scale, y * scale, 0, x * scale, y * scale, radius * scale);
+        g.addColorStop(0, `rgba(255,138,62,${strength})`); g.addColorStop(.35, `rgba(220,95,36,${strength * .45})`);
+        g.addColorStop(.7, `rgba(160,55,20,${strength * .13})`); g.addColorStop(1, 'rgba(120,40,15,0)');
+        c.fillStyle = g; c.fillRect(0, 0, cw, ch);
+      }
+      c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = .02;  // a little grain, so dark fades don't show steps
+      for (let i = 0; i < 26000; i++) {
+        c.fillStyle = Math.random() < .5 ? '#000' : '#ffb070';
+        c.fillRect(Math.random() * cw, Math.random() * ch, 2, 2);
+      }
+    });
+  };
+  const panelling = (c, scale, w, h) => {
+    const rail = h - 7.3 * scale;
+    c.fillStyle = '#150806'; c.fillRect(0, rail, w, h - rail);         // darker wood up to the rail
+    c.fillStyle = '#2c140c'; c.fillRect(0, rail - .35 * scale, w, .35 * scale);
+    c.fillStyle = '#0c0403';
+    for (let x = 0; x < w; x += 2.2 * scale) c.fillRect(x, 0, .1 * scale, h);
+    c.fillRect(0, h - .8 * scale, w, .8 * scale);                      // skirting
+  };
+  const surface = (w, h, map, x, y, z, turnX, turnY) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), plain({ map }));
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(turnX, turnY, 0);
+    scene.add(mesh);
+  };
+
+  const quarter = Math.PI / 2, wall = '#1c0b08';
+  const up = y => ROOM.ceiling - y;  // height in the room → distance down a wall's picture
+  // left wall, behind the records: across runs from the door to the bar
+  surface(wide, high, painted(wide, high, wall, [[23.5, up(5), 13, .15], [8, up(4), 9, .3], [47, up(5), 9, .2]], panelling),
+          middle.x, middle.y, ROOM.left, 0, 0);
+  // right wall: across runs from the bar to the door
+  surface(wide, high, painted(wide, high, wall, [[14, up(6), 9, .42], [28, up(6), 9, .42], [42, up(6), 9, .42]], panelling),
+          middle.x, middle.y, ROOM.right, 0, Math.PI);
+  // far wall, behind the bar: across runs from the left wall to the right
+  surface(deep, high, painted(deep, high, wall, [[10, up(5), 11, .5], [18, up(6), 12, .55], [26, up(5), 11, .5]], panelling),
+          ROOM.bar, middle.y, middle.z, 0, -quarter);
+  // the wall with the door in it: across runs from the right wall to the left
+  surface(deep, high, painted(deep, high, wall, [[11, up(9), 9, .25]], (c, scale, w, h) => {
+    panelling(c, scale, w, h);
+    c.fillStyle = '#331a0f'; c.fillRect(6.4 * scale, h - 21 * scale, 9.2 * scale, 21 * scale);
+    c.fillStyle = '#1a0c07'; c.fillRect(7 * scale, h - 20.4 * scale, 8 * scale, 20.4 * scale);
+    c.fillStyle = '#5a4a3a'; c.fillRect(8 * scale, h - 19 * scale, 6 * scale, 8 * scale);
+  }), ROOM.door, middle.y, middle.z, 0, quarter);
+  // floorboards: across from the door to the bar, down from the left wall to the right
+  surface(wide, deep, painted(wide, deep, '#140906',
+    [[24, 11, 12, .3], [8, 15, 8, .3], [44, 10, 7, .22], [44, 18, 7, .24], [44, 26, 7, .22], [28, 30, 12, .12]],
+    (c, scale, w, h) => {
+      for (let y = 0; y < h; y += 1.5 * scale) {
+        c.fillStyle = `rgba(70,32,16,${.12 + Math.random() * .3})`; c.fillRect(0, y, w, 1.42 * scale);
+        c.fillStyle = '#080302';
+        for (let x = Math.random() * 14 * scale; x < w; x += (9 + Math.random() * 8) * scale) c.fillRect(x, y, .08 * scale, 1.42 * scale);
+      }
+      const shade = (x, y, dw, dh) => {  // under the furniture
+        c.filter = `blur(${scale}px)`; c.fillStyle = 'rgba(0,0,0,.75)';
+        c.fillRect(x * scale, y * scale, dw * scale, dh * scale); c.filter = 'none';
+      };
+      shade(15, 0, 17, 9.6); shade(46.5, 7, 6, 25);
+    }), middle.x, ROOM.floor, middle.z, -quarter, 0);
+  surface(wide, deep, painted(wide, deep, '#0d0504', [[48, 26, 9, .14], [48, 17, 9, .14], [48, 9, 9, .14]], (c, scale, w, h) => {
+    c.fillStyle = '#070202'; for (let x = 4; x < w / scale; x += 8) c.fillRect(x * scale, 0, .9 * scale, h);
+  }), middle.x, ROOM.ceiling, middle.z, quarter, 0);
+
+  // strings of small bulbs, sagging along the left wall over the records
+  const bulbs = [], wires = [];
+  for (const [height, sag, offset] of [[3.2, .75, 0], [1.9, .6, 2.4]]) {
+    for (let span = -4; span < 6; span++) {
+      const hang = t => new THREE.Vector3(offset + (span + t) * 5, height - sag * 4 * t * (1 - t), ROOM.left + .35);
+      for (let i = 0; i < 24; i++) wires.push(hang(i / 24), hang((i + 1) / 24));
+      for (let i = 2; i <= 24; i += 4) bulbs.push(hang(i / 24).add(new THREE.Vector3(0, -.1, 0)));
+    }
+  }
+  const inside = bulbs.filter(({ x }) => x < ROOM.bar - 1 && x > ROOM.door + 1);
+  scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wires), new THREE.LineBasicMaterial({ color: 0x080403 })));
+  const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(.07, 10, 6), plain({ color: 0xffe0b0 }), inside.length);
+  inside.forEach(({ x, y, z }, i) => beads.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, y, z)));
+  scene.add(beads);
+  const haze = new THREE.Points(new THREE.BufferGeometry().setFromPoints(inside.map(p => p.clone().setZ(p.z + .1))),
+    new THREE.PointsMaterial({ map: glow.texture, size: 1.3, transparent: true, opacity: .9, depthWrite: false,
+                               blending: THREE.AdditiveBlending }));
+  scene.add(haze);
+
+  // lamps on long cords: over the records, over the bar
+  const shade = new THREE.CylinderGeometry(.35, 1.15, 1, 28, 1, true), cord = new THREE.CylinderGeometry(.03, .03, 1, 6);
+  const tin = plain({ color: 0x1d120c, side: THREE.DoubleSide }), bulb = new THREE.SphereGeometry(.32, 16, 12), hot = plain({ color: 0xffdca6 });
+  const pendant = (x, y, z, size) => {
+    const lamp = new THREE.Group(), line = new THREE.Mesh(cord, tin), length = ROOM.ceiling - y - .5;
+    line.scale.y = length; line.position.y = .5 + length / 2;
+    const globe = new THREE.Mesh(bulb, hot);
+    globe.position.y = -.42;
+    lamp.add(new THREE.Mesh(shade, tin), globe, line);
+    lamp.position.set(x, y, z);
+    scene.add(lamp);
+    glow(x, y - .6, z, size, .8);
+  };
+  pendant(2.2, 11.2, 5.5, 6);
+  for (const z of [6, 13.5, 21]) pendant(26.5, 9, z, 6);
+  // lamps on the right wall
+  for (const x of [20, 6, -8]) {
+    const globe = new THREE.Mesh(bulb, hot);
+    globe.scale.setScalar(1.3);
+    globe.position.set(x, 6, ROOM.right - .8);
+    scene.add(globe);
+    glow(x, 6, ROOM.right - 1.2, 5, .7);
+  }
+
+  // the bar across the far end: a plain counter for now
+  const face = drawn(1024, 512, (c, w, h) => {
+    c.fillStyle = '#2a120a'; c.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += w / 8) {
+      c.strokeStyle = '#120604'; c.lineWidth = 8; c.strokeRect(x + 14, 50, w / 8 - 28, h - 100);
+      const g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, 'rgba(255,140,60,.34)'); g.addColorStop(.5, 'rgba(200,80,30,.08)'); g.addColorStop(1, 'rgba(0,0,0,.45)');
+      c.fillStyle = g; c.fillRect(x, 0, w / 8, h);
+    }
+  });
+  const top = plain({ color: 0x6b3216 }), front = plain({ map: face }), side = plain({ color: 0x1c0b06 });
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(4, 10, 24), [side, front, side, side, side, side]);
+  counter.position.set(27, ROOM.floor + 5, 13.5);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(5.2, .5, 25), [side, plain({ color: 0x8a431d }), top, side, side, side]);
+  slab.position.set(26.8, ROOM.floor + 10.25, 13.5);
+  scene.add(counter, slab);
+}

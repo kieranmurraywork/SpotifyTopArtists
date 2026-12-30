@@ -9,6 +9,7 @@ from nicegui import app, run, ui
 import export_upload
 import mcp_server
 import results
+import room
 import share_image
 import SpotifyStreamingHistory
 from charts import streams_chart
@@ -46,6 +47,7 @@ MAX_RANGE = 100
 # Serve assets/ (logo, style.css) and load the stylesheet on every page
 app.add_static_files("/assets", "assets")
 mcp_server.attach(app)  # MCP endpoint at /mcp (this machine only)
+room.attach(app)  # the 3D record room at /room
 ui.add_head_html('<link rel="stylesheet" href="/assets/style.css">', shared=True)
 
 # Full width on phones, half width from the md breakpoint (768 px) up

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record room</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0706; color: #f3e6d2;
+               font-family: system-ui, -apple-system, sans-serif; }
+  canvas { position: fixed; inset: 0; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #back { position: fixed; top: 16px; left: 16px; }
+  #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
+           background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
+  #panel a, #panel button { pointer-events: auto; }
+  #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+  #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
+  #controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  button, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
+           background: #2a1a12cc; border: 1px solid #f0a95055; border-radius: 999px; padding: 8px 16px; }
+  button:hover:enabled, a.button:hover { background: #4a2c1acc; }
+  button:focus-visible, a.button:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+  button:disabled { opacity: .35; cursor: default; }
+  #hint { margin: 10px 0 0; font-size: .8rem; opacity: .6; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<a id="back" class="button" href="/dashboard">← Dashboard</a>
+<div id="panel">
+  <div aria-live="polite">
+    <h1 id="title">Fetching your records…</h1>
+    <p id="detail"></p>
+  </div>
+  <div id="controls" hidden>
+    <button id="previous">← Previous</button>
+    <button id="pull">Pull out</button>
+    <button id="flip" hidden>Flip over</button>
+    <a id="spotify" class="button" target="_blank" rel="noopener" hidden>Open on Spotify</a>
+    <button id="next">Next →</button>
+  </div>
+  <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out.</p>
+</div>
+<script type="module" src="/assets/room.js?v={{version}}"></script>
+</body>
+</html>

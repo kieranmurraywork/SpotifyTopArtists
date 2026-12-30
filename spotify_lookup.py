@@ -175,3 +175,12 @@ def cached_artist_images(names):
         cache = _load_cache()["artists"]
         return {name: cache[name]["image"] for name in names
                 if name in cache and cache[name].get("image")}
+
+
+def cached_album_uris(uris):
+    """{track uri: its album's uri} for the URIs already in the cache (never calls Spotify)."""
+    with _lock:
+        _pick_up_other_writes()
+        cache = _load_cache()["tracks"]
+        return {uri: cache[uri]["album_uri"] for uri in uris
+                if uri in cache and cache[uri].get("album_uri")}

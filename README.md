@@ -25,6 +25,10 @@ That's all you need for stats, top artists/songs/albums, the chart, CSV download
 
 Optional: a Spotify developer app adds cover art, artist photos, playlists and recent plays. Create an app at https://developer.spotify.com/dashboard, then put `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REDIRECT_URI` in a `.env` file in this folder. The first time a Spotify feature is used, the terminal asks you to log in once.
 
+Record room
+-
+Open http://localhost:8080/room (or "Record room" on the dashboard) for a 3D crate of your 25 most played albums, in a late-night bar. Scroll, drag or use the arrow keys to flick through; click a record to pull it out, and again to see the back.
+
 Ask Claude about your listening
 -
 The app's numbers are available to Claude as MCP tools (summary, top artists/songs/albums, first played, plays per month, listening clock, records, find). They are read-only and answer from your local history. The dashboard's "Use with Claude" panel shows both setups below with this machine's paths filled in.

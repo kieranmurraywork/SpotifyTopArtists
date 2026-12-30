@@ -77,6 +77,8 @@ async def build_dashboard(upload_control):
                       color=GREEN)
             ui.button("When did I first play…?", on_click=lambda: ui.navigate.to("/first-played"),
                       color=GREEN).props("flat")
+            ui.button("Record room", icon="album", on_click=lambda: ui.navigate.to("/room"),
+                      color=GREEN).props("flat")
         containers = []
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-4 w-full"):
             with ui.card().classes(SECTION_CLASSES + " md:col-span-2") as now_card:

@@ -1034,6 +1034,9 @@ function listen() {
   });
   for (const which of boxes) $(which.kind).onclick = () => use(which);
   for (const button of $('places').children) button.onclick = () => go(button.value);
+  const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
+  $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
+  showNeedle();
   $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);
   $('next').onclick = () => step(1);

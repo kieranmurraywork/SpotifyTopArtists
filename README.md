@@ -27,7 +27,7 @@ Optional: a Spotify developer app adds cover art, artist photos, playlists and r
 
 Record room
 -
-Open http://localhost:8080/room (or "Record room" on the dashboard) for 3D boxes of your 25 most played albums and 50 most played songs, in a late-night bar. Scroll, drag or use the arrow keys to flick through; click a record to pull it out, and again to see the back, where you can click a track to start from. Turn the dial (or use the year list) to restock both boxes with one year.
+Open http://localhost:8080/room (or "Record room" on the dashboard) for 3D boxes of your 25 most played albums and 50 most played songs, in a late-night bar. You start at the door: click the records to walk over to them, or the armchair to sit down and look around while a record plays. At the records, scroll, drag or use the arrow keys to flick through; click a record to pull it out, and again to see the back, where you can click a track to start from. Turn the dial (or use the year list) to restock both boxes with one year.
 
 Press Play to put a pulled-out record on the turntable. To hear it (Spotify Premium, on the computer running the app):
 1. In your app's settings at https://developer.spotify.com/dashboard, add the Redirect URI `http://127.0.0.1:8080/room/callback`

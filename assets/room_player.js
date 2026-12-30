@@ -154,6 +154,45 @@ function finish() {  // the needle reached the middle
   player.changed();
 }
 
+// ---------- the needle ----------
+// A thump and a crackle as the needle lands, made here rather than downloaded. Spotify doesn't allow other sounds
+// over its music, so a record only starts once this has finished.
+const NEEDLE_SECONDS = 1.5;
+let speaker = null, crackle = null, landing = null;  // landing: the sound that is playing now
+const needleSound = {
+  get on() { try { return localStorage.getItem('needle-sound') !== 'off'; } catch { return true; } },
+  set on(wanted) { try { localStorage.setItem('needle-sound', wanted ? 'on' : 'off'); } catch { /* not remembered */ } },
+};
+
+function makeCrackle() {
+  const rate = speaker.sampleRate, length = Math.round(rate * NEEDLE_SECONDS);
+  const buffer = speaker.createBuffer(1, length, rate), sound = buffer.getChannelData(0);
+  let hiss = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / rate;
+    hiss = hiss * .82 + (Math.random() * 2 - 1) * .18;
+    sound[i] = hiss * .035 * Math.min(1, t * 6)
+      + Math.sin(2 * Math.PI * (52 + 40 * Math.exp(-t * 30)) * t) * .5 * Math.exp(-t * 16);  // the thump
+  }
+  for (let pops = 0; pops < 34; pops++) {
+    const at = Math.floor((.08 + Math.random() * (NEEDLE_SECONDS - .2)) * rate), loud = .04 + Math.random() ** 3 * .22;
+    for (let i = 0; i < rate * .004 && at + i < length; i++) sound[at + i] += (Math.random() * 2 - 1) * loud * Math.exp(-i / (rate * .0008));
+  }
+  for (let i = 0; i < rate * .25; i++) sound[length - 1 - i] *= i / (rate * .25);  // fade to nothing
+  return buffer;
+}
+
+function dropNeedle() {  // resolves once it is silent again
+  if (!needleSound.on || speaker?.state !== 'running') return Promise.resolve();
+  return new Promise(resolve => {
+    landing = speaker.createBufferSource();
+    landing.buffer = crackle ??= makeCrackle();
+    landing.connect(speaker.destination);
+    landing.onended = () => { landing = null; resolve(); };
+    landing.start();
+  });
+}
+
 // What is playing. The room draws from these fields and calls these functions.
 export const player = {
   playing: false,
@@ -174,7 +213,16 @@ export const player = {
   },
 
   // Call from the click itself: browsers only allow sound that a click asked for
-  prepare() { sdk?.activateElement(); },
+  prepare() {
+    sdk?.activateElement();
+    if (needleSound.on) (speaker ??= new AudioContext()).resume();
+  },
+
+  get needleSound() { return needleSound.on; },
+  set needleSound(wanted) {
+    needleSound.on = wanted;
+    if (!wanted) landing?.stop();
+  },
 
   // Say which track a record will start from, before the arm goes over
   cue(tracks = [], from = 0) {
@@ -188,10 +236,12 @@ export const player = {
     Object.assign(player, { playing: true, ended: false, song: '', artist: '' });
     song = null; elsewhere = false; album = null;
     player.changed();
+    const quiet = dropNeedle();
     if (status !== 'connected') { notice(WHY_SILENT[status]); return; }
     if (!record.uri) { stopped("This record isn't on Spotify any more, so it can't be played."); return; }
     const [ready, tracks] = await Promise.all([
       openPlayer(), record.single ? [{ uri: record.uri, name: record.title, ms: 0 }] : fetchTracks(record.uri)]);
+    await quiet;
     if (mine !== turn) return;
     if (!ready) { player.playing = false; player.changed(); return; }  // openPlayer said why
     album = { uri: record.uri, single: record.single, tracks, heard: false, asked: 0 };
@@ -226,6 +276,7 @@ export const player = {
 
   stop() {
     turn++;
+    landing?.stop();
     if (album) sdk?.pause();
     album = song = null;
     Object.assign(player, { playing: false, ended: false, cued: 0, song: '', artist: '' });

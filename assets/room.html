@@ -16,7 +16,7 @@
   #places { position: fixed; top: 16px; left: 160px; display: flex; gap: 6px; }
   #places button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
-  #boxes { display: inline-flex; gap: 6px; margin-bottom: 8px; }
+  #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
   #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
@@ -82,6 +82,7 @@
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>
     <select id="year" aria-label="Year"><option value="all">All time</option></select>
+    <button id="needle" aria-pressed="true" title="A crackle as the needle lands, before the music">Needle sound</button>
   </div>
   <div aria-live="polite">
     <h1 id="title">Fetching your records…</h1>

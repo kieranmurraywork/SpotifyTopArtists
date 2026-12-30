@@ -148,11 +148,12 @@ function heard(state) {
   player.playing = album.heard ? !state.paused : player.playing;
   player.song = now.name;
   player.artist = (now.artists ?? []).map(artist => artist.name).join(', ');
+  player.cover = [...now.album?.images ?? []].sort((a, b) => (a.width ?? 0) - (b.width ?? 0))[0]?.url ?? '';  // the smallest: only its colour is used
   player.changed();
 }
 
 function finish() {  // the needle reached the middle
-  Object.assign(player, { playing: false, ended: true, song: '', artist: '' });
+  Object.assign(player, { playing: false, ended: true, song: '', artist: '', cover: '' });
   song = null;
   player.changed();
 }
@@ -207,7 +208,7 @@ export const player = {
   playing: false,
   ended: false,
   cued: 0,               // where the needle goes down
-  song: '', artist: '',  // '' until Spotify says what it is playing
+  song: '', artist: '', cover: '',  // '' until Spotify says what it is playing
   changed() {},          // set by the room: something above changed
 
   // 0 to 1 through the record: where the arm is
@@ -252,7 +253,7 @@ export const player = {
   // A playlist from the jukebox ({ uri, list: true, songs: how many }) starts without a needle, at a random song if shuffled.
   async start(record, from = 0) {
     const mine = ++turn;
-    Object.assign(player, { playing: true, ended: false, song: '', artist: '' });
+    Object.assign(player, { playing: true, ended: false, song: '', artist: '', cover: '' });
     song = null; elsewhere = false; album = null;
     player.changed();
     const quiet = record.list ? null : dropNeedle();
@@ -300,7 +301,7 @@ export const player = {
     landing?.stop();
     if (album) pausing = Promise.resolve(sdk?.pause()).catch(() => {});
     album = song = null;
-    Object.assign(player, { playing: false, ended: false, cued: 0, song: '', artist: '' });
+    Object.assign(player, { playing: false, ended: false, cued: 0, song: '', artist: '', cover: '' });
     player.changed();
   },
 

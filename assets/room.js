@@ -9,7 +9,7 @@ const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
-const { buildWallLights, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
+const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -983,6 +983,21 @@ function lightUp(dt) {
   if (!record) wallColour = null;
   else if (record.deck === 1) wallColour = record.light;  // until it is down, the last one's colour stays
   shine(dt, wallColour);
+  jukebox.glow(dt, jukebox.playing && player.cover ? songColour(player.cover) : null);
+}
+
+// The colour of a playlist's song, from the address of its cover. While that loads, the last song's.
+const songLight = { cover: '', colour: null };
+function songColour(cover) {
+  if (songLight.cover !== cover) {
+    songLight.cover = cover;
+    const done = colour => { if (songLight.cover === cover) songLight.colour = colour; }, picture = new Image();
+    picture.crossOrigin = 'anonymous';
+    picture.onload = () => done(strongColour(picture));
+    picture.onerror = () => done(null);  // the usual lights
+    picture.src = cover;
+  }
+  return songLight.colour;
 }
 
 // ---------- the jukebox ----------
@@ -1307,7 +1322,7 @@ buildTurntable();
 buildDial();
 lightIncense();
 shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
-jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
+jukebox = Object.assign(buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);

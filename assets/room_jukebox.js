@@ -16,8 +16,8 @@ function placeInWindow(away) {
 
 // plainCover: draws a cover for { title, artist }. Returns the jukebox: group, playlists, position and target (as for
 // a box of records), current, show(playlists), move(dt, speed), light(words) and scroll(dt) for the strip of
-// LEDs, and hit(object), the playlist a click landed on
-export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }) {
+// LEDs, glow(dt, colour or null) for the lights round it, and hit(object), the playlist a click landed on
+export function buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }) {
   const { wide, straight, deep } = JUKEBOX, half = wide / 2, tall = straight + half;
   const group = new THREE.Group(), front = deep / 2;
   const plain = options => new THREE.MeshBasicMaterial(options);
@@ -91,19 +91,42 @@ export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROO
     path.add(new THREE.LineCurve3(at(away, straight), at(away, .8)));
     return path;
   };
-  const tubeLight = drawn(1024, 8, (c, w, h) => {
+  const tubeLight = (...colours) => drawn(1024, 8, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, w, 0);
-    ['#ff5a3c', '#ff9a3c', '#ffd070', '#8fd0a0', '#ffd070', '#ff9a3c', '#ff5a3c'].forEach((colour, i) => g.addColorStop(i / 6, colour));
+    colours.forEach((colour, i) => g.addColorStop(i / (colours.length - 1), colour));
     c.fillStyle = g; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(255,250,225,${.2 + Math.random() * .5})`; c.fillRect(Math.random() * w, 0, 2, h); }  // bubbles
   });
-  add(new THREE.TubeGeometry(around(2.75), 90, .22, 10), plain({ map: tubeLight }), 0, 0, front + .05);
+  const tube = radius => new THREE.TubeGeometry(around(2.75), 90, radius, 10);
+  add(tube(.22), plain({ map: tubeLight('#ff5a3c', '#ff9a3c', '#ffd070', '#8fd0a0', '#ffd070', '#ff9a3c', '#ff5a3c') }), 0, 0, front + .05);
   add(new THREE.TubeGeometry(around(2.47), 90, .05, 6), plain({ color: 0xd9a050 }), 0, 0, front + .05);
   // its light on the wall behind (the cabinet hides the middle of it) and on the floor
-  glow(JUKEBOX.x + front - .4, ROOM.floor + 9, JUKEBOX.z, 25, .5);
+  const halo = glow(JUKEBOX.x + front - .4, ROOM.floor + 9, JUKEBOX.z, 25, .5);
   const pool = add(new THREE.PlaneGeometry(13, 11), plain({ map: glow.texture, color: 0xff7a48, transparent: true, opacity: .55,
                                                            depthWrite: false, blending: THREE.AdditiveBlending }), 0, .05, front + 2.5);
   pool.rotation.x = -Math.PI / 2;
+
+  // The same three again in the colour of the album that is playing, faded in over the usual ones
+  const white = drawn(128, 128, (c, w) => {
+    const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,.8)'); g.addColorStop(.15, 'rgba(255,255,255,.45)');
+    g.addColorStop(.5, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, w);
+  });
+  const albumTube = add(tube(.226), plain({ map: tubeLight('#c8c8c8', '#ffffff', '#c8c8c8', '#ffffff', '#c8c8c8'), transparent: true }), 0, 0, front + .05);
+  const albumHalo = halo.clone(), albumPool = pool.clone();
+  scene.add(albumHalo); group.add(albumPool);
+  for (const mesh of [albumHalo, albumPool]) { mesh.material = mesh.material.clone(); mesh.material.map = white; }
+  const album = fader();
+  function glowIn(dt, colour) {
+    album.move(dt, colour);
+    for (const [usual, own, strength] of [[null, albumTube, 1], [halo, albumHalo, .5], [pool, albumPool, .55]]) {
+      own.visible = album.amount > 0;
+      own.material.color.copy(album.colour);
+      own.material.opacity = strength * album.amount;
+      if (usual) usual.material.opacity = strength * (1 - album.amount);
+    }
+  }
 
   // ---------- the strip of LEDs over the window ----------
   // Words are drawn small, a pixel to an LED, and each pixel becomes a dot. They go round at a steady pace.
@@ -213,7 +236,7 @@ export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROO
       });
       layOut();
     },
-    say: writeStrip, light, scroll,
+    say: writeStrip, light, scroll, glow: glowIn,
     move(dt, speed) {
       if (jukebox.position === jukebox.target) return;
       jukebox.position += (jukebox.target - jukebox.position) * (1 - Math.exp(-speed * dt));

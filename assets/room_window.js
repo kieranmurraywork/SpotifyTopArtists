@@ -1,5 +1,5 @@
 // The window in the right wall, and what it is like outside: the time of day (by the clock, or always night) over
-// the city or the hills, clear or raining. The sky is worked out from the direction you look in, so it stays far away as you move.
+// the city or the hills, clear, raining or snowing. The sky is worked out from the direction you look in, so it stays far away as you move.
 export const WINDOW = { x: 13, y: 7.9, w: 10, h: 9.6 };
 
 // The times of day blend into each other. stars, moon, milky (way), clouds: how strong; lamps: how many windows are
@@ -11,7 +11,8 @@ const TIMES = {
   dusk: { top: 0x1c2252, low: 0xc4604e, haze: 0xff9048, land: 0x0c0d1a, light: 0xe08a6a, stars: .2, moon: .6, milky: 0, clouds: .4, lamps: .85, sun: .15, shine: .2 },
 };
 const NAMES = { clear: { night: 'A starry night', dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk' },
-                rain: { night: 'A rainy night', dawn: 'A rainy dawn', day: 'A rainy day', dusk: 'A rainy dusk' } };
+                rain: { night: 'A rainy night', dawn: 'A rainy dawn', day: 'A rainy day', dusk: 'A rainy dusk' },
+                snow: { night: 'A snowy night', dawn: 'A snowy dawn', day: 'A snowy day', dusk: 'A snowy dusk' } };
 const COLOURS = ['top', 'low', 'haze', 'land', 'light'];
 
 // What a moment looks like: { from, to (of TIMES), part (0 to 1 of the way), late (0 to 1: how far into the late
@@ -29,7 +30,7 @@ export function skyAt(date) {
 
 const AMOUNTS = ['stars', 'moon', 'milky', 'clouds', 'lamps', 'sun'];
 const SKY = `
-  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, clouds, lamps, sun, city, rain, time, flight; uniform vec4 streak; varying vec3 at; varying vec2 pane;
+  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, clouds, lamps, sun, city, rain, snow, time, flight; uniform vec4 streak; varying vec3 at; varying vec2 pane;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -44,6 +45,18 @@ const SKY = `
     float far = length(p - seat / many) / blur;
     bright *= min(1., size * size * 3. / (blur * blur)) * (.72 + .28 * sin(time * (.7 + 2.6 * hash(cell + 6.1)) + luck * 90.));  // a light twinkle, each at its own pace
     return mix(vec3(1., .82, .62), vec3(.72, .84, 1.), hash(cell + 5.3)) * bright * exp(-far * far);
+  }
+  // What snow looks like in this light
+  vec3 white() { return mix(low, vec3(dot(low, vec3(.25, .55, .2))), .25) * 1.25 + haze * .035 + vec3(.055, .065, .085) + .22 * sun; }
+  // Falling flakes, at most one to a square of a grid, many to a radian. They sway as they come down
+  float flakes(vec2 p, vec2 px, float many, float speed, float size, float seed) {
+    p += vec2(sin(time * .23 + seed) * .006 + time * speed * .22, time * speed);
+    vec2 cell = floor(p * many);
+    float luck = hash(cell + seed);
+    vec2 seat = vec2(.3 + .4 * hash(cell + seed + 3.1) + .14 * sin(time * (.5 + luck) + luck * 40.), .25 + .5 * hash(cell + seed + 8.7));
+    size *= .6 + .6 * hash(cell + seed + 5.);
+    float blur = max(size, length(px) * .7), far = length(fract(p * many) - seat) / many / blur;
+    return step(luck, .62) * exp(-far * far * 1.6) * min(1., size * size / (blur * blur));
   }
   // A row of buildings in front of 'behind': many to a radian, between two heights, with a grid of windows, some lit
   vec3 row(vec3 behind, vec2 p, vec2 px, float many, float least, float tall, float seed, vec3 wall, vec2 grid, float shine) {
@@ -63,6 +76,8 @@ const SKY = `
     float glass = pane.x * pane.y * step(p.y, body - .004) * step(middle, .43) * sun;  // by day you see the panes
     vec3 colour = mix(behind, wall * (.75 + .5 * luck * sun + .25 * (1. - sun)) * (1. - .35 * glass), solid) + tint * lit * shine * solid;
     if (kind > .74) colour += (1. - .8 * sun) * vec3(1., .12, .08) * exp(-pow(length(vec2((x - .5) / many, p.y - mast)) / max(.0018, px.y), 2.)) * (.65 + .35 * sin(time * 1.5 + id * 2.));  // a red light on the mast
+    float deep = .07 / many;  // snow on the roofs
+    if (snow > 0.) colour = mix(colour, white() * (.8 + .2 * shine), snow * smoothstep(body + px.y, body - px.y, p.y) * smoothstep(body - deep - px.y, body - deep + px.y, p.y));
     return colour;
   }
   // Drops on the glass. g: where on it, in units. Returns how far each bends what is behind it (xy) and how much of
@@ -111,6 +126,7 @@ const SKY = `
       if (band > .02) colour += milky * band * vec3(.10, .115, .17) * smoothstep(.25, .8, cloud(p * 9.));
     }
     if (rain > 0.) colour = mix(colour, mix(low, top, .45) * (.55 + .75 * cloud(vec2(p.x * 3.5 + time * .006, p.y * 8.))), rain * .9);
+    if (snow > 0.) colour = mix(colour, mix(low, top, .3) * (.8 + .5 * cloud(vec2(p.x * 3. + time * .004, p.y * 7.))) + haze * .03, snow * .9);
     float clear = 1.;
     if (clouds > 0.) {  // lit by whatever is low in the sky
       float puffs = smoothstep(.45, .85, cloud(vec2(p.x * 5. + time * .002, p.y * 13.)));
@@ -142,8 +158,14 @@ const SKY = `
     if (city < 1.) {
       float far = .034 + .011 * sin(p.x * 9. + 1.) + .007 * sin(p.x * 23.), near = .012 + .010 * sin(p.x * 6. + 4.) + .004 * noise(vec2(p.x * 160., 1.));
       float soft = px.y;
-      colour = mix(colour, mix(land, low, .22), smoothstep(far + soft, far - soft, p.y));
-      colour = mix(colour, land, smoothstep(near + soft, near - soft, p.y));
+      vec3 fields = land;
+      if (snow > 0.) {  // white, with hollows and clumps of dark trees
+        float down = near - p.y, woods = smoothstep(.50, .72, noise(p * vec2(21., 80.) + 3.)) * smoothstep(.40, .62, noise(p * vec2(430., 300.)));
+        fields = white() * (.62 + .5 * cloud(p * vec2(9., 34.)) + .25 * exp(-down * 60.));
+        fields = mix(fields, land * 1.4 + white() * .12, woods * .8);
+      }
+      colour = mix(colour, mix(mix(land, low, .22), white() * .72, snow * .9), smoothstep(far + soft, far - soft, p.y));
+      colour = mix(colour, mix(land, fields, snow), smoothstep(near + soft, near - soft, p.y));
       vec2 house = floor(p * vec2(150., 210.)), inside = fract(p * vec2(150., 210.));  // a few lit houses far away
       if (p.y < near - .004 && p.y > -.05 && hash(house + 2.) > 1. - .018 * lamps) colour += vec3(1., .55, .2) * .7 * exp(-pow(length(inside - .5) * 4.5, 2.));
     }
@@ -156,12 +178,24 @@ const SKY = `
       colour *= 1. - .34 * smoothstep(.45, 1., length(bent)) * wet.z;              // darker at a drop's rim,
       colour += (low + haze * .5 + .22) * .9 * wet.z * exp(-dot(bent - vec2(-.3, .42), bent - vec2(-.3, .42)) * 22.);  // a glint on it
     }
+    if (snow > 0.) {
+      vec3 flake = white() * 1.2 + .09;
+      float falling = .45 * flakes(p, px, 75., .016, .0011, 1.) + .6 * flakes(p, px, 44., .024, .0016, 4.) + .8 * flakes(p, px, 25., .034, .0024, 9.)
+                    + .9 * flakes(p, px, 12., .050, .0038, 15.);
+      colour = mix(colour, flake, snow * min(1., falling));
+      // what has settled against the glass, on the frame and on both bars: deeper in the corners
+      float up = pane.y + SILL, third = SILL * 2. / 3., foot = up < third ? 0. : up < third * 2. ? third + .08 : third * 2. + .08;
+      float corner = abs(abs(pane.x) - ACROSS * .5) / (ACROSS * .5);  // 0 in the middle of a pane, 1 at its sides
+      float heap = (.16 + .30 * corner * corner * corner + .07 * noise(vec2(pane.x * 2.3 + foot * 9., 3.)) + .02 * noise(vec2(pane.x * 14., foot))) * (foot > 0. ? .6 : 1.);
+      float settled = smoothstep(heap + grain.y, heap - grain.y, up - foot);
+      colour = mix(colour, flake * (.72 + .28 * smoothstep(0., heap, up - foot)) + vec3(.03, .018, .008), snow * settled);  // with a little of the lamplight in here on it
+    }
     gl_FragColor = vec4(colour + vec3(.002, .001, .0005), 1.);  // a trace of the room in the glass
     #include <colorspace_fragment>
     gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 128.;  // no steps in the fades
   }`;
 
-// Returns { group, title (what it is like now), late, choose({ time: 'clock' or 'night', view: 'city' or 'hills', weather: 'clear' or 'rain' }),
+// Returns { group, title (what it is like now), late, choose({ time: 'clock' or 'night', view: 'city' or 'hills', weather: 'clear', 'rain' or 'snow' }),
 // update(dt), and drift(seconds, camera): what moves by itself, at its own pace and never with the music (Spotify's rules) }
 export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const { w, h } = WINDOW, group = new THREE.Group();
@@ -180,8 +214,9 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
   for (const name of COLOURS) uniforms[name] = { value: new THREE.Color() };
   uniforms.city = { value: 1 };
   uniforms.rain = { value: 0 };
+  uniforms.snow = { value: 0 };
   for (const name of AMOUNTS) uniforms[name] = { value: 0 };
-  add(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ uniforms, fragmentShader: SKY,
+  add(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ uniforms, fragmentShader: SKY, defines: { SILL: (h / 2).toFixed(3), ACROSS: (w / 2).toFixed(3) },
     vertexShader: 'varying vec3 at; varying vec2 pane; void main() { pane = position.xy; vec4 place = modelMatrix * vec4(position, 1.); at = place.xyz; gl_Position = projectionMatrix * viewMatrix * place; }' }), 0, 0, .06);
 
   // its light on the wall round it
@@ -236,17 +271,19 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
       const ease = settled ? 1 - Math.exp(-1.6 * dt) : 1, near = (value, goal) => (Math.abs(goal - value) < .002 ? goal : value + (goal - value) * ease);
       const goal = name => TIMES[from][name] + (TIMES[to][name] - TIMES[from][name]) * part;
       settled = true;
-      const rain = outside.raining ? 1 : 0;
+      const rain = outside.raining ? 1 : 0, snow = chosen.weather === 'snow' ? 1 : 0, covered = rain || snow;
       for (const name of COLOURS) {
         wanted.lerpColors(colours[from][name], colours[to][name], part);
         if (rain) wanted.lerp(grey.setScalar(wanted.r * .25 + wanted.g * .55 + wanted.b * .2), .55).multiplyScalar(.8);  // greyer and darker
+        if (snow) wanted.lerp(grey.setScalar(wanted.r * .25 + wanted.g * .55 + wanted.b * .2), .45);
         uniforms[name].value.lerp(wanted, ease);
       }
-      const UNSEEN = ['stars', 'moon', 'milky', 'clouds'];  // behind the rain clouds
+      const UNSEEN = ['stars', 'moon', 'milky', 'clouds'];  // behind the rain or snow clouds
       for (const name of AMOUNTS) {
-        uniforms[name].value = near(uniforms[name].value, name === 'lamps' ? Math.min(1, goal(name) + .3 * rain) * (1 - .5 * late) : rain && UNSEEN.includes(name) ? 0 : goal(name));
+        uniforms[name].value = near(uniforms[name].value, name === 'lamps' ? Math.min(1, goal(name) + .3 * covered) * (1 - .5 * late) : covered && UNSEEN.includes(name) ? 0 : goal(name));
       }
       uniforms.rain.value = near(uniforms.rain.value, rain);
+      uniforms.snow.value = near(uniforms.snow.value, snow);
       uniforms.city.value = near(uniforms.city.value, chosen.view === 'city' ? 1 : 0);
       shine.material.color.copy(uniforms.light.value);
       shine.material.opacity = near(shine.material.opacity, goal('shine') * (1 - .4 * rain));

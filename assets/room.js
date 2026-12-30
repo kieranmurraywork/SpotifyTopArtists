@@ -10,6 +10,7 @@ const { buildFurniture } = await import(`./room_furniture.js${new URL(import.met
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
 const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
+const { buildCalendar } = await import(`./room_calendar.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -362,11 +363,11 @@ function fillIn(lists) {
   if (current()) describe();
 }
 
-let turnedTo = 0;  // goes up with every turn of the dial, so only the last one counts
+let turnedTo = 0;  // goes up with every change of year, so only the last one counts
 async function turnTo(wanted) {
   const mine = ++turnedTo;
   $('year').value = wanted;
-  paintDial(wanted);
+  showYear();
   await new Promise(resolve => setTimeout(resolve, 180));  // turning quickly: wait for where it stops
   if (mine !== turnedTo) return;
   const ask = async extra => {
@@ -386,7 +387,7 @@ async function turnTo(wanted) {
   } catch (error) {
     if (mine !== turnedTo) return;
     $('year').value = year;
-    paintDial(year);
+    showYear();
     if (!records.length) throw error;
     notice("Couldn't load that year. Check the app is still running.");
   }
@@ -397,37 +398,9 @@ const turnBy = by => {  // -1 is a year earlier, 1 a year later, with "All time"
   if (next) turnTo(next.value);
 };
 
-// The dial on the bar: a little lit window over a brass knob
-const dial = new THREE.Group(), knob = new THREE.Group();
-let knobTurn = 0;
-const dialWindow = new THREE.MeshBasicMaterial();
-function buildDial() {
-  const wooden = new THREE.MeshLambertMaterial({ map: wood('#5a2f18', '#1f0d05') });
-  const brass = new THREE.MeshPhongMaterial({ color: 0xb98a45, specular: 0xffe0a0, shininess: 60 });
-  box(.84, 1.7, .5, 0, .85, 0, wooden, dial);
-  const lit = new THREE.Mesh(new THREE.PlaneGeometry(.7, .35), dialWindow);
-  lit.position.set(0, 1.44, .256);
-  const turned = new THREE.Mesh(new THREE.CylinderGeometry(.24, .26, .16, 32).rotateX(Math.PI / 2), brass);
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(.035, .16, .02), new THREE.MeshBasicMaterial({ color: 0x1a0c04 }));
-  mark.position.set(0, .13, .09);
-  knob.add(turned, mark);
-  knob.position.set(0, .93, .32);
-  dial.add(lit, knob);
-  scene.add(dial);
-  paintDial('all');
-}
-function paintDial(shows) {
-  const { options } = $('year');
-  knobTurn = (options.length > 1 ? [...options].findIndex(option => option.value === shows) : 0) / 14 * 4.6;
-  dialWindow.map?.dispose();
-  dialWindow.map = drawn(256, 128, (c, w, h) => {
-    c.fillStyle = '#2a0f04'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#ffb45a'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '700 84px ui-monospace, Menlo, monospace';
-    c.fillText(shows === 'all' ? 'ALL' : shows, w / 2, h / 2 + 4);
-  });
-  dialWindow.needsUpdate = true;
-}
+// The calendar on the wall shows the year the list has chosen; resize() hangs it
+let calendar;
+const showYear = () => calendar.show([...$('year').options].map(option => option.value).filter(value => value !== 'all'), $('year').value);
 
 // ---------- discs ----------
 const grooves = drawn(1024, 1024, (c, w) => {
@@ -1064,13 +1037,14 @@ function resize() {
   const wide = camera.aspect > 1.1;  // turntable beside the crate; on a narrow screen, in front of it
   if (wide) {
     distance = Math.max(11.8, 12.7 / (2 * tan * camera.aspect) + 1);
-    focus.set(1.35, 1.35, .2);
+    focus.set(1.35, 1.9, .2);
     albums.goal.set(0, 0, 0);
     songs.goal.set(-3.3, 0, .27);
     deck.position.set(4.75, 0, 1.1);
     shown.position.set(4.6, .5, -1.5);  // its bottom edge
     stand.position.set(4.6, .25, -1.45);
-    dial.position.set(2.4, 0, -.9);
+    calendar.group.position.set(2.25, 3.68, WALL_Z + .55);  // just clear of a record standing up in the crate
+    calendar.group.scale.setScalar(.78);
     incense[0].group.position.set(6.8, 0, -2.6);
   } else {
     incense[0].group.position.set(2.5, 0, -2.9);
@@ -1081,7 +1055,8 @@ function resize() {
     deck.position.set(0, 0, 4.3);
     shown.position.set(0, 1.5, WALL_Z + .75);
     stand.position.set(0, 1.25, WALL_Z + .5);
-    dial.position.set(0, -60, 0);  // no room for it: the year is still in the list below
+    calendar.group.position.set(0, 6.2, WALL_Z + .55);  // out of sight from the records: there the list does its job
+    calendar.group.scale.setScalar(1);
   }
   shown.turn.setFromAxisAngle(X, -.1);
   sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
@@ -1144,7 +1119,6 @@ function frame(now) {
   dim.material.opacity = Math.max(.62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3))))),
                                   listening.amount > .01 ? .22 * listening.amount : 0);
   dim.material.depthTest = listening.amount <= .01;  // the lights go down on everything, near things too
-  knob.rotation.z += (knobTurn - knob.rotation.z) * ease;
   dim.visible = dim.material.opacity > 0;
   if (!calm) for (const { glow, light, base, depth, seed } of flickering) {
     const t = now / 1000 + seed;
@@ -1160,7 +1134,7 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, dial, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, calendar.group, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
@@ -1170,7 +1144,7 @@ function pick(event) {
   if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : 'records' };
   if (top === sideboard || top === jukebox.group) return {};
   if (top === deck) return { deck: true };
-  if (top === dial) return { dial: first.point.x < dial.position.x ? -1 : 1 };
+  if (top === calendar.group) return { year: calendar.hit(hit, first.uv), calendar: true };
   if (top.userData.box) return { box: top.userData.box };
   const record = hit.userData.record ?? records.find(({ disc }) => disc === top);
   if (record.deckWanted) return { record, deck: true };
@@ -1193,7 +1167,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1225,7 +1199,7 @@ function listen() {
     if (spot === 'frames') { if (clicked.place !== 'frames') go(cameFrom); return; }
     if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
-    if (clicked.dial) turnBy(clicked.dial);
+    if (clicked.calendar && !hand) { if (clicked.year && clicked.year !== $('year').value) turnTo(clicked.year); }
     else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
     else if (hand) { if (clicked.record === hand) flip(); else pull(); }
@@ -1319,7 +1293,7 @@ function listen() {
 // ---------- start ----------
 buildBar();
 buildTurntable();
-buildDial();
+calendar = buildCalendar({ THREE, scene, drawn });
 lightIncense();
 shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
 jukebox = Object.assign(buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
@@ -1332,6 +1306,7 @@ try {
   const lists = await turnTo('all');
   if (lists.albums.length) {
     $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
+    showYear();
     watchForStirring();
     listen();
     hangFrames().catch(console.warn);

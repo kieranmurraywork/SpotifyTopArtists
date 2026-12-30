@@ -6,6 +6,7 @@ const { THREE } = bundle;
 const { connect, player, fetchTracks, notice } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
 const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
+const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -157,6 +158,7 @@ let armchair;  // { chair, facing }
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
   buildRoom({ THREE, scene, box, drawn, wood, glow });
+  buildFurniture({ THREE, scene, drawn, glow, ROOM });
   armchair = buildArmchair({ THREE, scene, box, drawn, glow });
   const counterWood = wood('#2b160d', '#0d0502', 260);
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;

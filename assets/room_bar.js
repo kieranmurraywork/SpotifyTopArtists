@@ -55,7 +55,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   surface(wide, high, painted(wide, high, wall, [[14, up(6), 9, .42], [28, up(6), 9, .42], [42, up(6), 9, .42], [56, up(6), 9, .42]], panelling),
           middle.x, middle.y, ROOM.right, 0, Math.PI);
   // far wall, behind the bar: across runs from the left wall to the right
-  surface(deep, high, painted(deep, high, wall, [[10, up(5), 11, .5], [18, up(6), 12, .55], [26, up(5), 11, .5]], panelling),
+  surface(deep, high, painted(deep, high, wall, [[8, up(5), 11, .4], [17, up(6), 11, .4], [29.2, up(9.5), 9, .5]], panelling),
           ROOM.bar, middle.y, middle.z, 0, -quarter);
   // the wall with the door in it: across runs from the right wall to the left
   surface(deep, high, painted(deep, high, wall, [[11, up(9), 9, .25]], (c, scale, w, h) => {
@@ -66,7 +66,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   }), ROOM.door, middle.y, middle.z, 0, quarter);
   // floorboards: across from the door to the bar, down from the left wall to the right
   surface(wide, deep, painted(wide, deep, '#140906',
-    [[along(2), 11, 12, .3], [along(-11.5), 22, 11, .36], [along(22), 10, 7, .22], [along(22), 18, 7, .24], [along(22), 26, 7, .22],
+    [[along(2), 11, 12, .3], [along(-11.5), 22, 11, .36], [along(20), 9, 7, .24], [along(20), 18, 7, .24], [along(20), 26, 7, .18], [along(9.5), 23, 6, .16], [along(15.5), 14.6, 6, .16],
      [along(6), 31, 12, .14], [along(-22), 31, 10, .14]],
     (c, scale, w, h) => {
       for (let y = 0; y < h; y += 1.5 * scale) {
@@ -79,8 +79,10 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
         c.fillRect(x * scale, y * scale, dw * scale, dh * scale); c.filter = 'none';
       };
       shade(along(-7), 0, 17, 9.6); shade(along(-17.5), 13.5, 8, 8); shade(along(24.5), 7, 6, 25);
+      shade(along(-15), 28.5, 28, 7);  // booths
+      for (const [x, z] of [[9.5, 17.5], [15.5, 9]]) shade(along(x - 1.5), z + 4.1, 3, 3);
     }), middle.x, ROOM.floor, middle.z, -quarter, 0);
-  surface(wide, deep, painted(wide, deep, '#0d0504', [[along(26), 26, 9, .14], [along(26), 17, 9, .14], [along(26), 9, 9, .14]], (c, scale, w, h) => {
+  surface(wide, deep, painted(wide, deep, '#0d0504', [[along(26), 21.6, 9, .14], [along(26), 15.6, 9, .14], [along(26), 9.6, 9, .14]], (c, scale, w, h) => {
     c.fillStyle = '#070202'; for (let x = 4; x < w / scale; x += 8) c.fillRect(x * scale, 0, .9 * scale, h);
   }), middle.x, ROOM.ceiling, middle.z, quarter, 0);
 
@@ -117,7 +119,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
     glow(x, y - .6, z, size, .8, true);
   };
   pendant(2.2, 11.2, 5.5, 6);
-  for (const z of [6, 13.5, 21]) pendant(26.5, 9, z, 6);
+  for (const z of [4, 10, 16]) pendant(26.5, 9, z, 6);
   // lamps on the right wall
   for (const x of [20, 6, -8, -22]) {
     const globe = new THREE.Mesh(bulb, hot);
@@ -127,7 +129,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
     glow(x, 6, ROOM.right - 1.2, 5, .7, true);
   }
 
-  // the bar across the far end: a plain counter for now
+  // the bar's counter; room_furniture.js puts everything on and around it
   const face = drawn(1024, 512, (c, w, h) => {
     c.fillStyle = '#2a120a'; c.fillRect(0, 0, w, h);
     for (let x = 0; x < w; x += w / 8) {

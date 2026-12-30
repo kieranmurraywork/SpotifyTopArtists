@@ -397,6 +397,12 @@ function restock(which) {
 
 // Covers and links Spotify has only just given us, for records already in a box or about to be
 function fillIn(lists) {
+  for (const which of boxes) {  // some were singles after all: put the right records in the box
+    const here = which.next ?? which.records, right = lists[which.kind];
+    if (here.length !== right.length || here.some((record, i) => record.title !== right[i].title || record.artist !== right[i].artist)) {
+      which.next = right.map(data => ({ ...data, year }));
+    }
+  }
   for (const which of boxes) for (const data of lists[which.kind]) {
     const waiting = which.next?.find(other => other.rank === data.rank);
     if (waiting) { Object.assign(waiting, data); continue; }
@@ -428,7 +434,7 @@ async function turnTo(wanted) {
     hangFrames(wanted).catch(console.warn);
     putBack();
     for (const which of boxes) which.next = lists[which.kind].map(data => ({ ...data, year: wanted }));
-    if (!boxes.some(which => lists[which.kind].some(data => !data.cover || !data.uri))) return lists;
+    if (lists.complete) return lists;
     ask('').then(full => { if (mine === turnedTo) fillIn(full); }).catch(console.warn);  // plain covers until then
     return lists;
   } catch (error) {

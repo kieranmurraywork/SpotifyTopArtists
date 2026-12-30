@@ -27,19 +27,51 @@ def test_first_play_is_the_uk_date():
 
 
 def test_only_unsaved_covers_are_looked_up(fake_history, monkeypatch):
-    saved = {"spotify:track:a": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
+    saved = {"spotify:track:a": {"cover": "x.jpg", "album_uri": "spotify:album:x", "release": ["album", 12]}}
     monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})
     asked = []
 
     def look_up(kind, keys):
         asked.append((kind, keys))
-        return {"spotify:track:c": "y.jpg"}
+        return {"spotify:track:c": "y.jpg"} if kind == "tracks" else None
 
     records = room.box_records(fake_history, "albums", look_up=look_up)
-    assert asked == [("tracks", ["spotify:track:c", "spotify:track:d"])]
+    assert asked == [("releases", ["spotify:track:c", "spotify:track:d"]), ("tracks", ["spotify:track:c", "spotify:track:d"])]
     assert [r["cover"] for r in records] == ["x.jpg", "y.jpg", None]
     assert records[0]["link"] == "https://open.spotify.com/album/x"
     assert records[0]["uri"] == "spotify:album:x" and records[1]["uri"] is None
+
+
+def releases(monkeypatch, **saved):
+    monkeypatch.setattr(spotify_lookup, "_cache", {"artists": {}, "tracks": {
+        f"spotify:track:{uri}": {"cover": "x.jpg", "album_uri": "spotify:album:x", "release": release} for uri, release in saved.items()}})
+
+
+def test_singles_are_left_out_of_the_albums(fake_history, monkeypatch):
+    releases(monkeypatch, a=["single", 1], c=["single", 6], d=["compilation", 20])  # X a single, Y an EP
+    records = room.box_records(fake_history, "albums", look_up=no_spotify)
+    assert [(r["rank"], r["title"]) for r in records] == [(1, "Album Y"), (2, "Album Z")]
+    assert room.achievements(fake_history, look_up=no_spotify)["top"][1]["title"] == "Album Y"  # the award agrees
+    songs = room.box_records(fake_history, "songs", look_up=no_spotify)
+    assert songs[0]["title"] == "Song A"  # its song is still in the songs box
+    releases(monkeypatch, a=["single", 1], c=["single", 3], d=None)  # d: no longer on Spotify
+    assert [r["title"] for r in room.box_records(fake_history, "albums", look_up=no_spotify)] == ["Album Z"]
+
+
+def test_an_album_named_after_its_single_stays(monkeypatch):
+    songs = [("Lover", "one")] * 5 + [("Paper Rings", "two"), ("Daylight", "three"), ("Afterglow", "four")]
+    history = pd.DataFrame([("2024-01-01T10:00:00Z", song, "Lover", "Artist", f"spotify:track:{uri}", 200_000) for song, uri in songs],
+                           columns=STREAM_COLUMNS)
+    releases(monkeypatch, one=["single", 1], two=["album", 18])
+    assert [r["title"] for r in room.box_records(history, "albums", look_up=no_spotify)] == ["Lover"]
+    releases(monkeypatch, one=["single", 1], two=["single", 1], three=["single", 7], four=["single", 2])  # only remixes
+    assert room.box_records(history, "albums", look_up=no_spotify) == []
+
+
+def test_shelves_say_when_something_is_not_saved_yet(fake_history, monkeypatch):
+    assert room.shelves(fake_history, "2023", saved_only=True)["complete"] is False
+    releases(monkeypatch, a=["album", 12], b=["album", 12])
+    assert room.shelves(fake_history, "2023", saved_only=True)["complete"] is True
 
 
 def test_crate_size_and_empty_history(fake_history):
@@ -134,7 +166,8 @@ def test_achievements_of_one_year_match_the_dashboard(fake_history):
 
 
 def test_achievements_ask_spotify_only_for_unsaved_pictures(fake_history, monkeypatch):
-    saved = {"spotify:track:a": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
+    saved = {uri: {"cover": "x.jpg", "album_uri": "spotify:album:x", "release": ["album", 12]}
+             for uri in ("spotify:track:a", "spotify:track:c", "spotify:track:d")}
     monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})
     asked = []
 

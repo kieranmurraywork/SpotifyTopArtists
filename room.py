@@ -28,6 +28,41 @@ BOXES = {"albums": (25, "album", SpotifyStreamingHistory.album_artist),
          "songs": (50, "song", SpotifyStreamingHistory.song_artist)}
 
 
+EP_TRACKS = 4  # Spotify calls EPs singles too: from this many tracks on it counts as an EP
+
+
+def _releases(uris, look_up):
+    """{track uri: [type, how many tracks] of the release it is on}, asking Spotify for the unsaved ones."""
+    found = spotify_lookup.cached_releases(uris)
+    unknown = [uri for uri in uris if uri not in found]
+    if unknown:
+        found.update(look_up("releases", unknown) or {})
+    return {uri: release for uri, release in found.items() if release}
+
+
+def albums_only(history, year, n, look_up=missing_covers.look_up):
+    """The top n albums (as top_items gives them) with singles left out: only albums, EPs and
+    compilations. What counts is the release its most played track is on. An album can share its
+    name with its first single, so a single stays if you also played it from an album of that name.
+    One whose type isn't known (no Spotify, a local file) stays too."""
+    items = dashboard_stats.top_items(history, "albums", year, 1000)
+    kept = []
+    for start in range(0, len(items), spotify_lookup.TRACKS_PER_REQUEST):
+        batch = items[start:start + spotify_lookup.TRACKS_PER_REQUEST]
+        releases = _releases([item["uri"] for item in batch if item["uri"]], look_up)
+        short = {uri for uri, (kind, tracks) in releases.items() if kind == "single" and tracks < EP_TRACKS}
+        names = {(item["title"], item["subtitle"]) for item in batch if item["uri"] in short}
+        rows = history[history["album"].isin([title for title, _ in names])]
+        rows = rows.assign(under=SpotifyStreamingHistory.album_artist(rows))[["album", "under", "uri"]].dropna().drop_duplicates()
+        tracks = [(uri, (album, under)) for album, under, uri in rows.itertuples(index=False) if (album, under) in names and uri not in short]
+        others = _releases([uri for uri, _ in tracks], look_up)
+        on_album = {name for uri, name in tracks if others.get(uri, ["single"])[0] != "single"}
+        kept += [item for item in batch if item["uri"] not in short or (item["title"], item["subtitle"]) in on_album]
+        if len(kept) >= n:
+            break
+    return kept[:n]
+
+
 def _first_plays(history, items, column, listed_under):
     """{(name, artist): "1 May 2023"}: the UK date each of these top_items was first played."""
     rows = history[history[column].isin([item["title"] for item in items])]
@@ -40,11 +75,15 @@ def box_records(history, kind, n=None, year="all", look_up=missing_covers.look_u
     """The records in the "albums" or "songs" box for a year (or "all"), most played first: [{"rank", "title", "artist",
     "plays", "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (what to
     play: the album's, or the song's; or None)}]. "plays" are that year's, "first_played" is the
-    first ever. Asks Spotify only for covers that aren't saved yet; without Spotify those stay None."""
+    first ever. Singles are left out of the albums. Asks Spotify only for what isn't
+    saved yet; without Spotify covers stay None."""
     if history.empty:
         return []
     size, column, listed_under = BOXES[kind]
-    items = dashboard_stats.top_items(history, kind, year, n or size)
+    if kind == "albums":
+        items = albums_only(history, year, n or size, look_up)
+    else:
+        items = dashboard_stats.top_items(history, kind, year, n or size)
     uris = [item["uri"] for item in items if item["uri"]]
     covers = spotify_lookup.cached_track_covers(uris)
     missing = [uri for uri in uris if uri not in covers]
@@ -66,13 +105,16 @@ def years(history):
 
 
 def shelves(history, year="all", saved_only=False):
-    """What the room shows for a year: {"years", "albums", "songs"}. saved_only answers at once,
-    leaving out covers (and album links) that would have to be fetched. None for an unknown year."""
+    """What the room shows for a year: {"years", "albums", "songs", "complete"}. saved_only answers
+    at once, without what would have to be fetched; then complete is False, and asking again without it
+    may give covers, links and other albums (once Spotify says which are singles). None for an unknown year."""
     known = years(history)
     if year != "all" and year not in known:
         return None
-    look_up = (lambda kind, uris: None) if saved_only else missing_covers.look_up
-    return {"years": known} | {kind: box_records(history, kind, year=year, look_up=look_up) for kind in BOXES}
+    not_saved = []
+    look_up = (lambda kind, uris: not_saved.append(kind)) if saved_only else missing_covers.look_up
+    boxes = {kind: box_records(history, kind, year=year, look_up=look_up) for kind in BOXES}
+    return {"years": known, "complete": not not_saved} | boxes
 
 
 def tracklist(album_uri, get_client=missing_covers.quick_client):
@@ -98,7 +140,8 @@ def achievements(history, year="all", look_up=missing_covers.look_up):
     for kind, saved, group in (("artists", spotify_lookup.cached_artist_images, "artists"),
                                ("albums", spotify_lookup.cached_track_covers, "tracks"),
                                ("songs", spotify_lookup.cached_track_covers, "tracks")):
-        item = dashboard_stats.top_items(history, kind, year, 1)[0]
+        items = albums_only(history, year, 1, look_up) if kind == "albums" else []  # the first in the albums box
+        item = (items or dashboard_stats.top_items(history, kind, year, 1))[0]
         key = item["title"] if kind == "artists" else item["uri"]
         pictures = {}
         if key:

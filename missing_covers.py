@@ -46,8 +46,8 @@ def next_batch(rows, length, tried):
 
 
 def look_up(kind, keys, get_client=quick_client, now=time.monotonic):
-    """{uri or name: picture url} for a next_batch() batch; ones without a picture are left
-    out. None when Spotify can't be asked: no login, offline, an error, or still pausing
+    """{uri or name: picture url} for a next_batch() batch, or {track uri: [type, how many tracks]}
+    for "releases"; ones without are left out. None when Spotify can't be asked: no login, offline, an error, or still pausing
     after one. One batch at a time across all tabs."""
     global _paused_until
     with _lock:
@@ -59,6 +59,8 @@ def look_up(kind, keys, get_client=quick_client, now=time.monotonic):
                 return None
             if kind == "tracks":
                 found = {uri: d["cover"] for uri, d in spotify_lookup.track_details(client, keys).items()}
+            elif kind == "releases":
+                found = {uri: d["release"] for uri, d in spotify_lookup.track_details(client, keys, with_release=True).items()}
             else:
                 found = {name: d["image"] for name, d in spotify_lookup.artist_details(client, keys).items()}
         except Exception as error:  # noqa: BLE001 - a missing picture is never worth an error on the page

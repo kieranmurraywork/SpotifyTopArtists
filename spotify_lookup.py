@@ -63,7 +63,9 @@ def _merge_from_disk():
         sections.append("artists")  # don't bring back artists matched the old way
     for section in sections:
         for key, value in on_disk.get(section, {}).items():
-            _cache.setdefault(section, {}).setdefault(key, value)
+            ours = _cache.setdefault(section, {}).setdefault(key, value)
+            if section == "tracks" and "release" in value and "release" not in ours:
+                _cache[section][key] = value  # ours is from before releases were saved
 
 
 def _pick_up_other_writes():
@@ -90,27 +92,30 @@ def _save_cache():
         print(f"Couldn't save {LOOKUP_CACHE_FILE}: {error}")
 
 
-def track_details(sp, uris):
-    """{track uri: {"cover": url or None, "album_uri": uri}} for the given track URIs.
+def track_details(sp, uris, with_release=False):
+    """{track uri: {"cover": url or None, "album_uri": uri, "release": [type, how many tracks]}}
+    for the given track URIs. A release's type is Spotify's: "album", "single" (EPs too) or
+    "compilation"; entries saved before it was kept lack it, unless with_release asks for it.
 
     Unknown URIs are fetched in batches of 50; missing/None URIs are left out.
     """
     wanted = [uri for uri in dict.fromkeys(uris) if uri]  # unique, keeps order
     with _lock:
         cache = _load_cache()["tracks"]
-        missing = [uri for uri in wanted if uri not in cache]
+        missing = [uri for uri in wanted if uri not in cache or with_release and "release" not in cache[uri]]
     if missing:
         found = {}
         for start in range(0, len(missing), TRACKS_PER_REQUEST):
             batch = missing[start:start + TRACKS_PER_REQUEST]
             for uri, track in zip(batch, sp.tracks(batch)["tracks"]):
                 if track is None:  # track no longer on Spotify
-                    found[uri] = {"cover": None, "album_uri": None}
+                    found[uri] = {"cover": None, "album_uri": None, "release": None}
                     continue
                 images = track["album"]["images"]
                 found[uri] = {
                     "cover": images[0]["url"] if images else None,  # highest resolution
                     "album_uri": track["album"]["uri"],
+                    "release": [track["album"].get("album_type"), track["album"].get("total_tracks")],
                 }
         with _lock:
             cache.update(found)
@@ -185,6 +190,15 @@ def cached_album_uris(uris):
         cache = _load_cache()["tracks"]
         return {uri: cache[uri]["album_uri"] for uri in uris
                 if uri in cache and cache[uri].get("album_uri")}
+
+
+def cached_releases(uris):
+    """{track uri: [type, how many tracks] of its release, or None if Spotify no longer has it}
+    for the URIs whose release is saved (never calls Spotify)."""
+    with _lock:
+        _pick_up_other_writes()
+        cache = _load_cache()["tracks"]
+        return {uri: cache[uri]["release"] for uri in uris if "release" in cache.get(uri, {})}
 
 
 def album_tracks(sp, album_uri):

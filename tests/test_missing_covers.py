@@ -4,6 +4,7 @@ import pytest
 from spotipy.exceptions import SpotifyException
 
 import missing_covers
+import spotify_lookup
 from missing_covers import look_up, next_batch
 
 
@@ -85,3 +86,16 @@ def test_client_never_waits_out_a_rate_limit(monkeypatch):
     monkeypatch.setattr(missing_covers.recent_plays, "saved_login_client", lambda **options: seen.update(options))
     missing_covers.quick_client()
     assert seen["retries"] == 0 and seen["status_retries"] == 0
+
+
+def test_a_release_is_asked_for_when_the_saved_cover_lacks_it(monkeypatch):
+    old = {"cover": "saved", "album_uri": "a"}
+    monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": {"t1": dict(old)}, "artists": {}})
+    sp = MagicMock()
+    sp.tracks.return_value = {"tracks": [{"album": {"images": [], "uri": "a", "album_type": "single", "total_tracks": 2}}]}
+    assert look_up("tracks", ["t1"], lambda: sp) == {"t1": "saved"} and sp.tracks.call_count == 0
+    assert look_up("releases", ["t1"], lambda: sp) == {"t1": ["single", 2]}
+    assert spotify_lookup.cached_releases(["t1", "t2"]) == {"t1": ["single", 2]}
+    spotify_lookup._cache["tracks"]["t1"] = dict(old)  # another copy of the app, from before
+    spotify_lookup._merge_from_disk()
+    assert spotify_lookup.cached_releases(["t1"]) == {"t1": ["single", 2]}

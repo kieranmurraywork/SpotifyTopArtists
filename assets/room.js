@@ -374,8 +374,9 @@ function describe() {
   $('hint').textContent = hand ? 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
   if (playing) {
-    $('deck-title').textContent = playing.title;
-    $('deck-artist').textContent = playing.artist;
+    $('deck-title').textContent = player.song || playing.title;
+    $('deck-artist').textContent = player.song ? `${player.artist} · ${playing.title}` : playing.artist;
+    $('back-track').hidden = $('skip').hidden = !player.canSkip;
     $('pause').textContent = player.ended ? 'Play again' : player.playing || !needleDown() ? 'Pause' : 'Play';
     $('pause').disabled = !needleDown() && !player.ended;  // still being put on
   }
@@ -415,6 +416,7 @@ function putOn() {  // the record in your hands goes on; one already there goes 
   const record = inHand();
   if (!record) return;
   takeOff();
+  player.prepare();
   record.deckWanted = true;
   record.flipped = false;
   describe();
@@ -431,7 +433,9 @@ function takeOff() {
 function playOrPause() {
   if (inHand()) putOn();
   else if (onDeck() && (needleDown() || player.ended)) {
-    if (player.ended) player.stop(); else player.toggle();  // stopped with a record on: the arm goes back over and starts it
+    player.prepare();
+    if (player.ended) player.stop();  // the arm goes back over and starts it again
+    else if (!player.toggle()) player.start(onDeck());
   }
 }
 player.changed = () => { if (records.length) describe(); };
@@ -683,6 +687,8 @@ function listen() {
   $('play').onclick = putOn;
   $('pause').onclick = playOrPause;
   $('take-off').onclick = takeOff;
+  $('skip').onclick = player.next;
+  $('back-track').onclick = player.back;
 }
 
 // ---------- start ----------

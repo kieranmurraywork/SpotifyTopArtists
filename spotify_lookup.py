@@ -42,6 +42,7 @@ def _load_cache():
         except (OSError, ValueError):
             _cache = {}
         _cache.setdefault("tracks", {})
+        _cache.setdefault("albums", {})
         if _cache.get("artists_version") != ARTIST_CACHE_VERSION:
             _cache["artists"] = {}  # made by older matching rules: look them up again
             _cache["artists_version"] = ARTIST_CACHE_VERSION
@@ -57,12 +58,12 @@ def _merge_from_disk():
             on_disk = json.load(f)
     except (OSError, ValueError):
         return  # nothing saved yet, or unreadable
-    sections = ["tracks"]
+    sections = ["tracks", "albums"]
     if on_disk.get("artists_version") == ARTIST_CACHE_VERSION:
         sections.append("artists")  # don't bring back artists matched the old way
     for section in sections:
         for key, value in on_disk.get(section, {}).items():
-            _cache[section].setdefault(key, value)
+            _cache.setdefault(section, {}).setdefault(key, value)
 
 
 def _pick_up_other_writes():
@@ -184,3 +185,21 @@ def cached_album_uris(uris):
         cache = _load_cache()["tracks"]
         return {uri: cache[uri]["album_uri"] for uri in uris
                 if uri in cache and cache[uri].get("album_uri")}
+
+
+def album_tracks(sp, album_uri):
+    """[{"uri", "name", "ms"}], an album's tracks in playing order. Asked for once, then saved."""
+    with _lock:
+        _pick_up_other_writes()
+        saved = _load_cache().setdefault("albums", {}).get(album_uri)
+    if saved is not None:
+        return saved
+    tracks, page = [], sp.album_tracks(album_uri, limit=50)
+    while page:
+        tracks += [{"uri": track["uri"], "name": track["name"], "ms": track["duration_ms"]}
+                   for track in page["items"] if track]
+        page = sp.next(page) if page["next"] else None
+    with _lock:
+        _load_cache().setdefault("albums", {})[album_uri] = tracks
+        _save_cache()
+    return tracks

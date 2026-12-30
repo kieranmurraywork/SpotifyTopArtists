@@ -4,6 +4,7 @@ The page is plain HTML and three.js (assets/room.html, assets/room.js), not Nice
 needs one list from the server, and draws everything in the browser. three.js is the copy that
 comes with NiceGUI, so there is nothing extra to install.
 """
+import re
 from pathlib import Path
 
 import nicegui
@@ -31,7 +32,8 @@ def _first_plays(history, albums):
 
 def crate_albums(history, n=CRATE_SIZE, look_up=missing_covers.look_up):
     """The records in the crate, most played first: [{"rank", "title", "artist", "plays",
-    "first_played", "cover" (url or None), "link" (Spotify page or None)}]. Asks Spotify only
+    "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (the album's, or
+    None)}]. Asks Spotify only
     for covers that aren't saved yet; without Spotify those stay None."""
     if history.empty:
         return []
@@ -46,8 +48,21 @@ def crate_albums(history, n=CRATE_SIZE, look_up=missing_covers.look_up):
     return [{"rank": rank, "title": item["title"], "artist": item["subtitle"], "plays": item["count"],
              "first_played": first[(item["title"], item["subtitle"])],
              "cover": covers.get(item["uri"]),
-             "link": spotify_lookup.uri_to_link(album_uris[item["uri"]]) if item["uri"] in album_uris else None}
+             "link": spotify_lookup.uri_to_link(album_uris[item["uri"]]) if item["uri"] in album_uris else None,
+             "uri": album_uris.get(item["uri"])}
             for rank, item in enumerate(albums, start=1)]
+
+
+def tracklist(album_uri, get_client=missing_covers.quick_client):
+    """An album's tracks (spotify_lookup.album_tracks), or [] when Spotify can't say: the record
+    still plays, the arm just can't tell how far through the album it is."""
+    if not re.fullmatch(r"spotify:album:[A-Za-z0-9]+", album_uri):
+        return []
+    try:
+        return spotify_lookup.album_tracks(get_client(), album_uri)
+    except Exception as error:  # noqa: BLE001 - never worth stopping the music for
+        print(f"Couldn't look up an album's tracks: {type(error).__name__}: {error}")
+        return []
 
 
 def attach(app):
@@ -66,3 +81,7 @@ def attach(app):
         if not SpotifyStreamingHistory.has_history():
             return []
         return crate_albums(SpotifyStreamingHistory.load_history())
+
+    @app.get("/room/tracks.json")
+    def room_tracks(album: str):
+        return tracklist(album)

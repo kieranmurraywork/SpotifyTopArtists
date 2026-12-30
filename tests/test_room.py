@@ -1,4 +1,5 @@
 import re
+from unittest.mock import MagicMock
 
 import pandas as pd
 
@@ -37,6 +38,7 @@ def test_only_unsaved_covers_are_looked_up(fake_history, monkeypatch):
     assert asked == [("tracks", ["spotify:track:c", "spotify:track:d"])]
     assert [r["cover"] for r in records] == ["x.jpg", "y.jpg", None]
     assert records[0]["link"] == "https://open.spotify.com/album/x"
+    assert records[0]["uri"] == "spotify:album:x" and records[1]["uri"] is None
 
 
 def test_crate_size_and_empty_history(fake_history):
@@ -48,3 +50,28 @@ def test_nicegui_still_ships_three_js_where_the_page_loads_it():
     """A NiceGUI upgrade could move it; the room would then be blank."""
     bundle = (room.THREE_FOLDER / "index.js").read_text(encoding="utf-8")
     assert re.search(r"THREE:\w+", bundle[-500:]) and "as default" in bundle[-500:]
+
+
+def track(number):
+    return {"uri": f"spotify:track:{number}", "name": f"Song {number}", "duration_ms": 1000 * number, "other": 1}
+
+
+def test_tracklist_reads_every_page_once_then_uses_the_saved_copy():
+    client = MagicMock()
+    client.album_tracks.return_value = {"items": [track(1), None], "next": "more"}
+    client.next.return_value = {"items": [track(2)], "next": None}
+    expected = [{"uri": "spotify:track:1", "name": "Song 1", "ms": 1000},
+                {"uri": "spotify:track:2", "name": "Song 2", "ms": 2000}]
+    assert room.tracklist("spotify:album:x", lambda: client) == expected
+    assert room.tracklist("spotify:album:x", lambda: client) == expected
+    client.album_tracks.assert_called_once()
+
+
+def test_tracklist_is_empty_without_spotify_or_with_a_bad_address():
+    client = MagicMock()
+    client.album_tracks.side_effect = OSError("offline")
+    assert room.tracklist("spotify:album:x", lambda: client) == []
+    assert room.tracklist("spotify:album:x", lambda: None) == []  # no saved login
+    client.reset_mock()
+    assert room.tracklist("https://evil.example/x", lambda: client) == []
+    client.album_tracks.assert_not_called()

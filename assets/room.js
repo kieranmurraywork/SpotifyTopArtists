@@ -165,6 +165,7 @@ const smokeTexture = drawn(64, 64, (c, w) => {
 });
 
 const flickering = [];  // {light or sprite, base, seed}
+const candleGlows = [];  // {glow, flame: where it belongs}
 const glowTexture = drawn(128, 128, (c, w) => {
   const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
   g.addColorStop(0, 'rgba(255,220,170,1)'); g.addColorStop(.15, 'rgba(255,170,90,.55)');
@@ -234,8 +235,8 @@ function buildBar() {
     tip.scale.y = 2.2;
     tip.position.set(x, .52, z);
     scene.add(candle, tip);
-    // a little towards the camera, so the counter doesn't slice through the glow
-    const lights = [{ glow: glow(x * .95, .85, z + .7, 1.5, .7), base: .7, depth: .2, seed: x * 7 }];
+    const lights = [{ glow: glow(x, .6, z, 1.5, .7), base: .7, depth: .2, seed: x * 7 }];
+    candleGlows.push({ glow: lights[0].glow, flame: new THREE.Vector3(x, .6, z) });
     if (bright) {
       const light = new THREE.PointLight(0xff8a3c, 9, 9);
       light.position.set(x, .9, z);
@@ -1289,6 +1290,8 @@ function frame(now) {
                                   listening.amount > .01 ? .22 * listening.amount : 0);
   dim.material.depthTest = listening.amount <= .01;  // the lights go down on everything, near things too
   dim.visible = dim.material.opacity > 0;
+  // a little towards you from wherever you are: round its flame, but the counter doesn't slice through it
+  for (const { glow, flame } of candleGlows) glow.position.copy(camera.position).sub(flame).setLength(.75).add(flame);
   if (!calm) for (const { glow, light, base, depth, seed, off } of flickering) {
     if (off) continue;
     const t = now / 1000 + seed;

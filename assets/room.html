@@ -16,13 +16,15 @@
   #place { position: fixed; top: 16px; left: 160px; }
   #to-door { position: fixed; bottom: 18px; left: 16px; }
   body[data-spot=door] #to-door { display: none; }
-  body:not([data-spot=records]) #boxes, body:not(.browsing) #controls { display: none; }
+  body:not([data-spot=cabinet]) #doors, body:not([data-spot=records]) #boxes, body:not(.browsing) #controls { display: none; }
   body:not([data-spot=jukebox]) #juke { display: none; }
   body:not([data-spot=window]) #view { display: none; }
   #view :is([value=city], [value=clear]) { margin-left: 14px; }
-  #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
-  #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
-  #boxes button[aria-pressed=true], #fuses button[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #boxes, #controls { pointer-events: auto; }  /* the gaps too: just missing a button must not take you to the cabinet */
+  #controls { width: fit-content; margin: 0 auto; }
+  #boxes, #doors { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
+  #boxes button, #boxes select, #doors button { padding: 5px 14px; font-size: .8rem; }
+  #boxes button[aria-pressed=true], #doors button[aria-pressed=true], #fuses button[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
   body:not([data-bay='3']) #fuses, body:not([data-bay='2']) #cards { display: none; }
@@ -61,6 +63,8 @@
     #panel { padding: 40px 12px 12px; }
     #controls, #juke, #view, #fuses { gap: 6px; }
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
+    #doors { gap: 4px; }
+    #doors button { padding: 5px 9px; font-size: .75rem; }
   }
   #cards { position: fixed; top: 64px; left: 50%; width: min(400px, calc(100vw - 24px)); transform: translateX(-50%);
            display: flex; flex-direction: column; max-height: calc(100vh - 230px); }
@@ -111,6 +115,13 @@
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>
     <select id="year" aria-label="Year"><option value="all">All time</option></select>
+    <button id="to-cabinet" title="The doors under the records">Cabinet ↓</button>
+  </div>
+  <div id="doors" role="group" aria-label="Doors of the cabinet">
+    <button>Forgotten</button>
+    <button>On this day</button>
+    <button>Card index</button>
+    <button>Fuse box</button>
   </div>
   <div aria-live="polite">
     <h1 id="title">Fetching your records…</h1>

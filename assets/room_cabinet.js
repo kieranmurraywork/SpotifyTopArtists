@@ -1,7 +1,7 @@
 // The cabinet under the records: four doors that look shut for good until you click one, each with something behind it.
 // Its own directions: x from the middle of the unit, y 0 is the top of the unit, z 0 the front of the doors.
 const WIDE = 3.95, TOP = -.5, DEEP = 4.4, SHELF = -5.2, THICK = .16;
-export const CABINET = { deep: DEEP, middle: bay => (bay - 1.5) * WIDE, bays: 4, shelf: SHELF };
+export const CABINET = { deep: DEEP, wide: WIDE, middle: bay => (bay - 1.5) * WIDE, bays: 4, shelf: SHELF };
 
 // Returns { group (put it at the front of the unit), bays: a group for each to put things in (y 0: its shelf, z 0: its
 // middle), open(bay): how far, 0 to 1, move(dt, wanted(bay): should it be open, calm), hit(object): { bay, leaf: is it the door, fuse:

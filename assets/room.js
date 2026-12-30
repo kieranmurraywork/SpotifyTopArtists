@@ -3,13 +3,14 @@
 import bundle from '/room-lib/index.js';
 const { THREE } = bundle;
 // same ?v= as this file, so the browser never mixes an old copy with a new one
-const { connect } = await import(`./room_player.js${new URL(import.meta.url).search}`);
+const { connect, player } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
 const LEAN_FORWARD = 0.67, LEAN_BACK = -0.27; // radians
 const LIFT = 1.0;                             // how far the record you're on stands proud of the others
 const WALL_Z = -8;
+const DISC = SLEEVE * .475;                   // a disc's radius
 const AMBER = 0xffa64d;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -175,7 +176,7 @@ function buildBar() {
   const glass = new THREE.MeshBasicMaterial({ map: glassTexture });
   const wax = new THREE.MeshBasicMaterial({ color: 0xf0a050 });
   const flame = new THREE.MeshBasicMaterial({ color: 0xfff0cc });
-  for (const [x, z, bright] of [[-3.4, 1.7, 1], [3.6, .5, 1], [-5, -2.6, 0], [5.4, -3.2, 0], [2.9, -4.4, 0], [-2.6, -4.8, 0]]) {
+  for (const [x, z, bright] of [[-3.4, 1.7, 1], [7.9, -.4, 1], [-5, -2.6, 0], [7.4, -3.6, 0], [2.9, -4.4, 0], [-2.6, -4.8, 0]]) {
     const candle = new THREE.Mesh(new THREE.CylinderGeometry(.22, .18, .42, 24), [glass, wax, wax]);
     candle.position.set(x, .21, z);
     const tip = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 10), flame);
@@ -193,9 +194,9 @@ function buildBar() {
   }
 
   scene.add(new THREE.HemisphereLight(0xffd9b0, 0x2a1408, .5));
-  const lamp = new THREE.SpotLight(0xffe2bd, 420, 30, .42, .8);  // the lamp over the crate
-  lamp.position.set(1.5, 10.5, 5.5);
-  lamp.target.position.set(0, 1.4, 0);
+  const lamp = new THREE.SpotLight(0xffe2bd, 480, 30, .6, .7);  // the lamp over the crate and turntable
+  lamp.position.set(2.2, 10.5, 5.5);
+  lamp.target.position.set(2, 1, .6);
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(2048, 2048);
   lamp.shadow.bias = -.0004;
@@ -236,7 +237,8 @@ function buildCrate(count) {
 const sleeveShape = new THREE.BoxGeometry(SLEEVE, SLEEVE, THICK);
 
 function buildRecord(data, index) {
-  const record = { ...data, index, color: new THREE.Color(0x5a3a26) };
+  const record = { ...data, index, color: new THREE.Color(0x5a3a26),
+                   held: 0, heldWanted: false, deck: 0, deckWanted: false, flipped: false, turn: 0 };
   const edge = new THREE.MeshLambertMaterial({ color: record.color });
   const front = new THREE.MeshLambertMaterial({ emissive: 0xffffff, emissiveIntensity: 0 });
   const back = new THREE.MeshLambertMaterial({ color: record.color, emissive: 0xffffff, emissiveIntensity: 0 });
@@ -259,32 +261,89 @@ function buildRecord(data, index) {
     record.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
     edge.color.copy(record.color);
     if (!back.map) back.color.copy(record.color);
-    if (out.record === record) label.color.copy(record.color);
   }, undefined, () => show(plainCover(record)));
   return record;
 }
 
-// One disc, moved into whichever sleeve is pulled out
-const label = new THREE.MeshBasicMaterial({ color: 0x884422 });
-const disc = new THREE.Group();
-{
-  const grooves = drawn(1024, 1024, (c, w) => {
-    c.fillStyle = '#17171a'; c.fillRect(0, 0, w, w);
-    for (let r = w * .18; r < w * .49; r += 2.5) {
-      c.strokeStyle = `rgba(255,255,255,${.03 + Math.random() * .1})`;
-      c.beginPath(); c.arc(w / 2, w / 2, r, 0, 7); c.stroke();
-    }
-  });
-  const vinyl = new THREE.MeshStandardMaterial({ map: grooves, roughness: .35, metalness: .3,
-                                                 emissive: 0xffffff, emissiveMap: grooves, emissiveIntensity: 1.1 });
-  const flat = (radius, thick, material) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thick, 96), material);
-    mesh.rotation.x = Math.PI / 2;
-    disc.add(mesh);
+// ---------- discs ----------
+const grooves = drawn(1024, 1024, (c, w) => {
+  c.fillStyle = '#17171a'; c.fillRect(0, 0, w, w);
+  for (let r = w * .18; r < w * .49; r += 2.5) {
+    c.strokeStyle = `rgba(255,255,255,${.03 + Math.random() * .1})`;
+    c.beginPath(); c.arc(w / 2, w / 2, r, 0, 7); c.stroke();
+  }
+});
+const vinyl = new THREE.MeshStandardMaterial({ map: grooves, roughness: .35, metalness: .3,
+                                               emissive: 0xffffff, emissiveMap: grooves, emissiveIntensity: 1.1 });
+const discShape = new THREE.CylinderGeometry(DISC, DISC, .016, 96).rotateX(Math.PI / 2);  // faces +z, like a sleeve
+const labelShape = new THREE.CylinderGeometry(SLEEVE * .16, SLEEVE * .16, .02, 48).rotateX(Math.PI / 2);
+const holeShape = new THREE.CylinderGeometry(SLEEVE * .012, SLEEVE * .012, .024, 16).rotateX(Math.PI / 2);
+const holeMaterial = new THREE.MeshBasicMaterial({ color: 0x050505 });
+
+// The paper label: the cover's colour with the names around it, so you can see it turn
+const labelTexture = record => drawn(256, 256, (c, w) => {
+  c.fillStyle = `#${record.color.getHexString()}`; c.fillRect(0, 0, w, w);
+  const { r, g, b } = record.color;
+  c.fillStyle = c.strokeStyle = r * .3 + g * .6 + b * .1 > .25 ? '#1a100a' : '#f3e6d2';
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  write(c, record.title, w / 2, 48, 150, 22, 700, 2);
+  write(c, record.artist, w / 2, 164, 170, 17, 400, 2);
+  c.globalAlpha = .4; c.lineWidth = 3;
+  c.beginPath(); c.arc(w / 2, w / 2, w * .45, 0, 7); c.stroke();
+});
+
+function giveDisc(record) {
+  if (record.disc) return;
+  record.disc = new THREE.Group();
+  const label = new THREE.MeshBasicMaterial({ map: labelTexture(record) });
+  const side = new THREE.MeshBasicMaterial({ color: record.color });
+  record.disc.add(new THREE.Mesh(discShape, vinyl), new THREE.Mesh(labelShape, [side, label, label]),
+                  new THREE.Mesh(holeShape, holeMaterial));
+  record.disc.children[0].castShadow = record.disc.children[0].receiveShadow = true;
+  scene.add(record.disc);
+}
+
+// ---------- the turntable ----------
+const PLATTER = new THREE.Vector3(-.35, .62, 0);   // the top of the mat, within the turntable
+const ARM_PIVOT = new THREE.Vector3(1.75, .86, -1.2), ARM = 2.3;
+const REST = .03;
+// How far the arm has to swing for its needle to sit `radius` from the middle of the platter
+function swing(radius) {
+  const x = ARM_PIVOT.x - PLATTER.x, z = PLATTER.z - ARM_PIVOT.z, across = Math.hypot(x, z);
+  return Math.atan2(x, z) - Math.acos((across ** 2 + ARM ** 2 - radius ** 2) / (2 * across * ARM));
+}
+const deck = new THREE.Group(), arm = { swing: new THREE.Group(), dip: new THREE.Group(), on: 0 };
+const stand = box(SLEEVE + .3, .5, .5, 0, 0, 0, new THREE.MeshLambertMaterial({ color: 0x4a2814 }));
+
+function buildTurntable() {
+  const shell = new THREE.MeshStandardMaterial({ map: wood('#5a2f18', '#1f0d05'), roughness: .4 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: .3, metalness: .6 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x141214, roughness: .6 });
+  const round = (radius, height, x, y, z, material, parent = deck) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 64), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
   };
-  flat(SLEEVE * .475, .016, vinyl);
-  flat(SLEEVE * .16, .02, label);
-  flat(SLEEVE * .012, .024, new THREE.MeshBasicMaterial({ color: 0x050505 }));
+  box(4.5, .4, 3.6, 0, .28, 0, shell, deck);
+  for (const x of [-1.9, 1.9]) for (const z of [-1.45, 1.45]) round(.18, .1, x, .05, z, black);
+  round(1.58, .1, PLATTER.x, .53, PLATTER.z, metal);
+  round(1.54, .02, PLATTER.x, .6, PLATTER.z, black);
+  round(.035, .14, PLATTER.x, .67, PLATTER.z, metal);
+  round(.3, .1, ARM_PIVOT.x, .53, ARM_PIVOT.z, metal);
+  round(.1, .32, ARM_PIVOT.x, .68, ARM_PIVOT.z, black);
+  arm.swing.position.copy(ARM_PIVOT);
+  arm.swing.add(arm.dip);
+  deck.add(arm.swing);
+  box(.055, .055, ARM + .35, 0, 0, ARM / 2 - .2, metal, arm.dip);
+  box(.2, .18, .3, 0, 0, -.45, black, arm.dip);            // counterweight
+  box(.16, .07, .3, 0, -.02, ARM - .05, black, arm.dip);   // head
+  box(.02, .12, .02, 0, -.09, ARM, metal, arm.dip);        // needle
+  const light = new THREE.Mesh(new THREE.SphereGeometry(.045, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+  light.position.set(-1.95, .49, 1.5);
+  deck.add(light);
+  scene.add(deck);
 }
 
 // Darkens the bar behind a pulled-out record
@@ -296,53 +355,96 @@ camera.add(dim);
 
 // ---------- state ----------
 let position = 0, target = 0;                                  // which record we're on; fractions = mid-flick
-const out = { record: null, wanted: false, amount: 0, flipped: false, turn: 0 };
-
+// Each record: held (0 in the crate, 1 in your hands), deck (0 to 1: on its way to the turntable, then on it)
 const FLICK_HINT = $('hint').textContent;
 const current = () => records[clamp(Math.round(target), 0, records.length - 1)];
+const inHand = () => records.find(record => record.heldWanted && !record.deckWanted);
+const onDeck = () => records.find(record => record.deckWanted);
+const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
 function describe() {
-  const record = current();
-  message(record.title, `${record.artist} · number ${record.rank} · ${plays(record)}`);
+  const record = current(), hand = inHand(), playing = onDeck();
+  message(record.title, `${record.artist} · number ${record.rank} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
   $('previous').disabled = record.index === 0;
   $('next').disabled = record.index === records.length - 1;
-  $('pull').textContent = out.wanted ? 'Put back' : 'Pull out';
-  $('flip').hidden = !out.wanted;
-  $('spotify').hidden = !(out.wanted && record.link);
+  $('pull').textContent = hand ? 'Put back' : record === playing ? 'Take off' : 'Pull out';
+  $('play').hidden = $('flip').hidden = !hand;
+  $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = out.wanted ? 'Click the record to flip it over. Click anywhere else to put it back.' : FLICK_HINT;
+  $('hint').textContent = hand ? 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
+  $('deck').hidden = !playing;
+  if (playing) {
+    $('deck-title').textContent = playing.title;
+    $('deck-artist').textContent = playing.artist;
+    $('pause').textContent = player.ended ? 'Play again' : player.playing || !needleDown() ? 'Pause' : 'Play';
+    $('pause').disabled = !needleDown() && !player.ended;  // still being put on
+  }
 }
 
 function goTo(index) {
-  out.wanted = false;
+  putBack();
   target = clamp(index, 0, records.length - 1);
   describe();
 }
 const step = by => goTo(Math.round(target) + by);
 
+function putBack() {
+  const record = inHand();
+  if (record) record.heldWanted = false;
+}
+
 function pull() {
-  if (out.wanted) { out.wanted = false; describe(); return; }
+  if (inHand()) { putBack(); describe(); return; }
   const record = current();
   target = record.index;
-  if (out.record && out.record !== record) { out.amount = 0; place(out.record); }  // still going back: finish now
-  Object.assign(out, { record, wanted: true });
-  if (out.amount === 0) { out.flipped = false; out.turn = 0; }
+  if (record.deckWanted) { takeOff(); return; }
+  if (record.deck > 0) return;  // still on its way back
+  if (record.held === 0) { record.flipped = false; record.turn = 0; }
+  record.heldWanted = true;
   if (!record.back.map) {
     record.back.map = record.back.emissiveMap = backCover(record);
     record.back.color.set(0xffffff);
     record.back.needsUpdate = true;
   }
-  label.color.copy(record.color);
-  record.sleeve.add(disc);
+  giveDisc(record);
   describe();
 }
-const flip = () => { if (out.wanted) out.flipped = !out.flipped; };
+const flip = () => { const record = inHand(); if (record) record.flipped = !record.flipped; };
+
+function putOn() {  // the record in your hands goes on; one already there goes back to the crate
+  const record = inHand();
+  if (!record) return;
+  takeOff();
+  record.deckWanted = true;
+  record.flipped = false;
+  describe();
+}
+
+function takeOff() {
+  const record = onDeck();
+  if (!record) return;
+  player.stop();
+  record.deckWanted = record.heldWanted = false;
+  describe();
+}
+
+function playOrPause() {
+  if (inHand()) putOn();
+  else if (onDeck() && (needleDown() || player.ended)) {
+    if (player.ended) player.stop(); else player.toggle();  // stopped with a record on: the arm goes back over and starts it
+  }
+}
+player.changed = () => { if (records.length) describe(); };
 
 // ---------- movement ----------
 const home = new THREE.Vector3(), above = new THREE.Vector3(), held = new THREE.Vector3();
 const homeTurn = new THREE.Quaternion(), heldTurn = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
 let heldScale = 1, heldShift = 0, heldRise = 0;
 const HELD_DISTANCE = 5;
+
+const shown = { position: new THREE.Vector3(), turn: new THREE.Quaternion() };  // where the sleeve stands while its record plays
+const Z = new THREE.Vector3(0, 0, 1), flat = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
+const landing = new THREE.Vector3(), spot = new THREE.Vector3(), spun = new THREE.Quaternion();
 
 function place(record) {
   const flicked = smooth(clamp(position - record.index));
@@ -352,31 +454,97 @@ function place(record) {
   home.set(0, SLEEVE / 2 + lift, 0).applyQuaternion(homeTurn);
   home.y += .1; home.z += packFront - record.index * SPACING;
 
-  const amount = record === out.record ? out.amount : 0;
   const { pivot, sleeve } = record;
-  if (amount === 0) {
-    pivot.position.copy(home); pivot.quaternion.copy(homeTurn); pivot.scale.setScalar(1);
-    sleeve.rotation.y = 0;
-  } else {  // up out of the crate first, then towards you
-    const t = smooth(amount);
-    held.set(heldShift * out.side, heldRise, -HELD_DISTANCE).applyMatrix4(camera.matrixWorld);
+  pivot.position.copy(home); pivot.quaternion.copy(homeTurn); pivot.scale.setScalar(1);
+  if (record.held > 0) {  // up out of the crate first, then towards you
+    const t = smooth(record.held);
+    const side = Math.cos(record.turn * Math.PI);  // the disc is on the left once flipped, so shift the other way
+    held.set(heldShift * side, heldRise, -HELD_DISTANCE).applyMatrix4(camera.matrixWorld);
     above.copy(home); above.y += 3.2;
-    pivot.position.copy(home).multiplyScalar((1 - t) ** 2)
-      .addScaledVector(above, 2 * t * (1 - t)).addScaledVector(held, t * t);
+    pivot.position.multiplyScalar((1 - t) ** 2).addScaledVector(above, 2 * t * (1 - t)).addScaledVector(held, t * t);
     camera.getWorldQuaternion(heldTurn);
-    pivot.quaternion.slerpQuaternions(homeTurn, heldTurn, smooth(clamp((amount - .25) / .75)));
+    pivot.quaternion.slerp(heldTurn, smooth(clamp((record.held - .25) / .75)));
     pivot.scale.setScalar(mix(1, heldScale, t));
-    sleeve.rotation.y = out.turn * Math.PI;
-    disc.position.x = SLEEVE * .45 * smooth(clamp((amount - .7) / .3));
   }
+  const there = smooth(clamp(record.deck / .8));
+  if (there > 0) {  // over to its stand; back into the crate it comes down from above
+    above.copy(pivot.position).lerp(shown.position, .5 * record.held);
+    above.y += mix(4.5, .8, record.held);
+    pivot.position.multiplyScalar((1 - there) ** 2)
+      .addScaledVector(above, 2 * there * (1 - there)).addScaledVector(shown.position, there * there);
+    pivot.quaternion.slerp(shown.turn, there);
+    pivot.scale.setScalar(mix(pivot.scale.x, 1, there));
+  }
+  sleeve.rotation.y = record.turn * Math.PI;
+
   // in your hands it is lit evenly, so the cover keeps its own colours
-  for (const face of [record.front, record.back]) face.emissiveIntensity = .85 * amount;
-  record.front.color.setScalar(1 - .85 * amount);
-  if (record.back.map) record.back.color.setScalar(1 - .7 * amount);
+  const lit = mix(record.held, .3, there);
+  for (const face of [record.front, record.back]) face.emissiveIntensity = .85 * lit;
+  record.front.color.setScalar(1 - .85 * lit);
+  if (record.back.map) record.back.color.setScalar(1 - .7 * lit);
+  if (record.disc) placeDisc(record);
+}
+
+function placeDisc(record) {
+  const { disc, pivot, sleeve, deck: trip } = record;
+  disc.visible = record.held > 0 || trip > 0;
+  if (!disc.visible) return;
+  pivot.updateMatrixWorld();
+  const peeking = .45 * smooth(clamp((record.held - .7) / .3));
+  disc.position.set(SLEEVE * mix(peeking, 1.04, smooth(clamp((trip - .1) / .3))), 0, 0).applyMatrix4(sleeve.matrixWorld);
+  sleeve.getWorldQuaternion(disc.quaternion);
+  disc.scale.copy(pivot.scale);
+  const across = smooth(clamp((trip - .38) / .6));  // out of the sleeve, over, and down onto the platter
+  if (across > 0) {
+    landing.copy(PLATTER).add(deck.position);
+    disc.position.lerp(landing, across).y += Math.sin(across * Math.PI) * .9;
+    spun.setFromAxisAngle(Z, -spin.angle);
+    disc.quaternion.slerp(spun.premultiply(flat), across);
+    disc.scale.setScalar(mix(disc.scale.x, 1, across));
+  }
+}
+
+const spin = { angle: 0, speed: 0 };
+const RPM = 100 / 3;
+
+// Moves every record, the arm and the platter on by dt; true while something other than the platter moves
+function advance(dt) {
+  let busy = false;
+  const towards = (value, wanted, seconds) => {
+    if (value === wanted) return value;
+    busy = true;
+    return clamp(value + Math.sign(wanted - value) * dt / (calm ? .05 : seconds), ...(wanted > value ? [value, wanted] : [wanted, value]));
+  };
+  for (const record of records) {
+    record.held = towards(record.held, record.heldWanted ? 1 : 0, .65);
+    const turned = record.flipped ? 1 : 0;
+    if (record.turn !== turned) {
+      busy = true;
+      record.turn += (turned - record.turn) * (1 - Math.exp(-(calm ? 40 : 8) * dt));
+      if (Math.abs(turned - record.turn) < .001) record.turn = turned;
+    }
+    if (record.deckWanted) {  // wait for the last one to clear the platter
+      if (!records.some(other => other !== record && other.deck > .35)) record.deck = towards(record.deck, 1, 1.9);
+      if (record.deck === 1) { record.held = 0; record.heldWanted = false; }
+    } else if (record.deck < 1 || arm.on === 0) record.deck = towards(record.deck, 0, 1.6);
+  }
+  const seated = records.find(record => record.deckWanted && record.deck === 1);
+  const before = arm.on;
+  arm.on = towards(arm.on, seated && !player.ended ? 1 : 0, 1.1);
+  if (arm.on === 1 && before < 1) player.start(seated);
+
+  const turning = seated && !player.ended && (arm.on < 1 || player.playing);
+  spin.speed += ((turning ? RPM / 60 * 2 * Math.PI : 0) - spin.speed) * (1 - Math.exp(-3 * dt));
+  if (!calm) spin.angle += spin.speed * dt;
+  const over = smooth(clamp(arm.on / .8));
+  arm.swing.rotation.y = -mix(REST, swing(mix(DISC * .95, DISC * .42, player.progress)), over);
+  arm.dip.rotation.x = mix(-.09, .035, smooth(clamp((arm.on - .8) / .2)));  // up while it moves, then down
+  return busy;
 }
 
 const pointer = { x: 0, y: 0 }, sway = { x: 0, y: 0 };
 let distance = 10;
+const focus = new THREE.Vector3();
 
 function resize() {
   const width = innerWidth, height = innerHeight;
@@ -385,7 +553,21 @@ function resize() {
   renderer.setSize(width, height);
   camera.aspect = width / height;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  distance = Math.max(10.4, 4.6 / (2 * tan * camera.aspect) + 2);   // the whole crate fits on a narrow phone
+  const wide = camera.aspect > 1.1;  // turntable beside the crate; on a narrow screen, in front of it
+  if (wide) {
+    distance = Math.max(11, 10.4 / (2 * tan * camera.aspect) + 1);
+    focus.set(2.35, 1.35, .2);
+    deck.position.set(4.75, 0, 1.1);
+    shown.position.set(4.6, .5 + SLEEVE / 2, -1.5);
+    stand.position.set(4.6, .25, -1.45);
+  } else {
+    distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
+    focus.set(0, -.1, 1);
+    deck.position.set(0, 0, 4.3);
+    shown.position.set(0, 1.5 + SLEEVE / 2, WALL_Z + .75);
+    stand.position.set(0, 1.25, WALL_Z + .5);
+  }
+  shown.turn.setFromAxisAngle(X, -.1);
   scene.fog.near = distance + 4; scene.fog.far = distance + 20;     // never haze over the crate itself
   const seen = 2 * tan * HELD_DISTANCE;                             // height in view where a record is held
   heldScale = Math.min(seen * .6, seen * camera.aspect * .9 / 1.43) / SLEEVE;
@@ -400,8 +582,8 @@ function moveCamera(dt) {
   sway.y += (pointer.y - sway.y) * ease;
   const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
   camera.position.set(Math.sin(around) * Math.cos(up), Math.sin(up), Math.cos(around) * Math.cos(up)).multiplyScalar(distance);
-  camera.position.y += 1.45;
-  camera.lookAt(0, 1.45, 0);
+  camera.position.add(focus);
+  camera.lookAt(focus);
   camera.updateMatrixWorld();
 }
 
@@ -409,20 +591,14 @@ let before = performance.now(), shadowsDrawn = false;
 function frame(now) {
   const dt = Math.min((now - before) / 1000, .05);
   before = now;
-  const quick = calm ? 40 : 11;
-  const moving = position !== target || out.record || !shadowsDrawn;
+  const quick = calm ? 40 : 11, was = position;
   position += (target - position) * (1 - Math.exp(-quick * dt));
   if (Math.abs(target - position) < .0005) position = target;
-  if (out.record) {
-    out.amount = clamp(out.amount + (out.wanted ? 1 : -1) * dt / (calm ? .05 : .65));
-    out.turn += ((out.flipped ? 1 : 0) - out.turn) * (1 - Math.exp(-(calm ? 40 : 8) * dt));
-    out.side = Math.cos(out.turn * Math.PI);  // the disc is on the left once flipped, so shift the other way
-  }
+  const moving = [position !== was, advance(dt), !shadowsDrawn].includes(true);
   moveCamera(dt);
   records.forEach(place);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
-  if (out.record && !out.wanted && out.amount === 0) { out.record.sleeve.remove(disc); out.record = null; }
-  dim.material.opacity = .62 * smooth(out.amount);
+  dim.material.opacity = .62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3)))));
   if (!calm) for (const { glow, light, base, depth, seed } of flickering) {
     const t = now / 1000 + seed;
     const value = base * (1 - depth + depth * (Math.sin(t * 5.1) * .5 + Math.sin(t * 8.7 + seed) * .3 + Math.sin(t * 1.9) * .2));
@@ -433,9 +609,13 @@ function frame(now) {
 
 // ---------- mouse, touch and keyboard ----------
 const ray = new THREE.Raycaster();
-function recordAt(event) {
+// What was clicked: { record } in the crate or your hands, { deck: true } for the turntable and what is on it
+function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  return ray.intersectObjects(records.map(r => r.sleeve), false)[0]?.object.userData.record;
+  const discs = records.filter(record => record.disc?.visible).map(record => record.disc);
+  const hit = ray.intersectObjects([deck, ...discs, ...records.map(record => record.sleeve)], true)[0]?.object;
+  const record = hit?.userData.record ?? records.find(({ disc }) => hit && disc === hit.parent);
+  return { record, deck: Boolean(hit && !record) || Boolean(record?.deckWanted) };
 }
 
 function listen() {
@@ -449,7 +629,7 @@ function listen() {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
     if (!drag) return;
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
-    if (drag.moved && !out.wanted) {  // pull towards you = next record
+    if (drag.moved && !inHand()) {  // pull towards you = next record
       canvas.classList.add('dragging');
       target = clamp(drag.from + (e.clientY - drag.y) / 45, 0, records.length - 1);
       describe();
@@ -460,19 +640,20 @@ function listen() {
     const { moved } = drag;
     drag = null;
     canvas.classList.remove('dragging');
-    if (moved) { if (!out.wanted) goTo(Math.round(target)); return; }
+    if (moved) { if (!inHand()) goTo(Math.round(target)); return; }
     if (e.type === 'pointercancel') return;
-    const record = recordAt(e);
-    if (out.wanted) { if (record === out.record) flip(); else pull(); }
-    else if (record && record !== current()) goTo(record.index);
-    else if (record) pull();
+    const clicked = pick(e), hand = inHand();
+    if (clicked.deck) playOrPause();
+    else if (hand) { if (clicked.record === hand) flip(); else pull(); }
+    else if (clicked.record && clicked.record !== current()) goTo(clicked.record.index);
+    else if (clicked.record) pull();
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    if (out.wanted || drag) return;
+    if (inHand() || drag) return;
     const pixels = e.deltaY * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 400 : 1);
     target = clamp(target + clamp(pixels / 110, -1, 1), 0, records.length - 1);
     describe();
@@ -487,8 +668,10 @@ function listen() {
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
     else if (e.key === 'Home') goTo(0);
     else if (e.key === 'End') goTo(records.length - 1);
-    else if (e.key === 'Escape') { if (out.wanted) pull(); }
+    else if (e.key === 'Escape') { if (inHand()) pull(); }
     else if (e.key === 'f') flip();
+    else if (e.key === 'p') playOrPause();
+    else if (e.key === 't') takeOff();
     else if (!onButton && (e.key === 'Enter' || e.key === ' ')) pull();
     else return;
     e.preventDefault();
@@ -497,10 +680,14 @@ function listen() {
   $('next').onclick = () => step(1);
   $('pull').onclick = pull;
   $('flip').onclick = flip;
+  $('play').onclick = putOn;
+  $('pause').onclick = playOrPause;
+  $('take-off').onclick = takeOff;
 }
 
 // ---------- start ----------
 buildBar();
+buildTurntable();
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);

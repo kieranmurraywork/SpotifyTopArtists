@@ -24,7 +24,27 @@
   #hint { margin: 10px 0 0; font-size: .8rem; opacity: .6; }
   #music { position: fixed; top: 16px; right: 16px; max-width: min(300px, calc(100vw - 180px)); text-align: right;
            display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  #deck { background: #0b0706cc; border-radius: 14px; padding: 10px 12px; }
+  #deck p { margin: 0 0 2px; font-size: .85rem; overflow-wrap: anywhere; }
+  #deck-title { font-weight: 650; }
+  #deck-artist { opacity: .75; }
+  #deck div { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+  #deck button { padding: 6px 12px; }
+  #play { background: #a85a1ecc; border-color: #ffc27a; }
   #notice { margin: 0; font-size: .8rem; line-height: 1.35; background: #0b0706cc; border-radius: 10px; padding: 6px 10px; }
+  @media (max-width: 700px) {  /* leave the screen to the records */
+    #hint { display: none; }
+    #title, #detail, #deck p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #title { font-size: 1.1rem; }
+    #music { max-width: 200px; top: 12px; }
+    #back { top: 12px; }
+    #deck-artist { display: none; }
+    #deck { padding: 6px 8px; }
+    #deck p { max-width: 180px; }
+    #panel { padding: 40px 12px 12px; }
+    #controls { gap: 6px; }
+    button, a.button { padding: 7px 12px; font-size: .85rem; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -32,6 +52,14 @@
 <a id="back" class="button" href="/dashboard">← Dashboard</a>
 <div id="music">
   <a id="connect" class="button" href="/room/connect" hidden>Connect Spotify</a>
+  <div id="deck" hidden>
+    <p id="deck-title"></p>
+    <p id="deck-artist"></p>
+    <div>
+      <button id="pause">Pause</button>
+      <button id="take-off">Take off</button>
+    </div>
+  </div>
   <p id="notice" role="status" hidden></p>
 </div>
 <div id="panel">
@@ -42,6 +70,7 @@
   <div id="controls" hidden>
     <button id="previous">← Previous</button>
     <button id="pull">Pull out</button>
+    <button id="play" hidden>Play</button>
     <button id="flip" hidden>Flip over</button>
     <a id="spotify" class="button" target="_blank" rel="noopener" hidden>Open on Spotify</a>
     <button id="next">Next →</button>

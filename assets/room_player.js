@@ -13,8 +13,7 @@ const RETURNED = {  // what /room/callback says after Spotify's approval page
   failed: "Spotify didn't finish connecting. Press Connect Spotify to try again.",
   port: 'Spotify can only be connected at localhost:8080.',
 };
-const CONNECT_HELP = "If Spotify says the redirect address is invalid, add http://127.0.0.1:8080/room/callback "
-  + "to your app's Redirect URIs in the Spotify developer dashboard.";
+const CONNECT_HELP = "First time? Add http://127.0.0.1:8080/room/callback to your app's Redirect URIs at developer.spotify.com.";
 
 // A token that is valid now, or null (and the page says why).
 export async function token() {
@@ -40,3 +39,14 @@ export async function connect() {
   else if (!connected && !$('connect').hidden) notice(CONNECT_HELP);
   return connected;
 }
+
+// What is playing. The room draws from these fields and calls these functions.
+export const player = {
+  playing: false,
+  ended: false,
+  progress: 0,          // 0 to 1 through the record: where the arm is
+  changed() {},         // set by the room: something above changed
+  start() { Object.assign(player, { playing: true, ended: false, progress: 0 }); player.changed(); },
+  toggle() { player.playing = !player.playing; player.changed(); },
+  stop() { Object.assign(player, { playing: false, ended: false, progress: 0 }); player.changed(); },
+};

@@ -13,15 +13,16 @@
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button, #panel select { pointer-events: auto; }
-  #places { position: fixed; top: 16px; left: 160px; display: flex; gap: 6px; }
+  #places { position: fixed; top: 16px; left: 160px; display: flex; flex-wrap: wrap; gap: 6px; max-width: max(170px, calc(100vw - 540px)); }
   #places button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
+  body:not([data-spot=jukebox]) #juke { display: none; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
   #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
-  #controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  #controls, #juke { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button, select, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
            background: #2a1a12cc; border: 1px solid #f0a95055; border-radius: 999px; padding: 8px 16px; }
   button:hover:enabled, a.button:hover { background: #4a2c1acc; }
@@ -41,7 +42,7 @@
   #notice { margin: 0; font-size: .8rem; line-height: 1.35; background: #0b0706cc; border-radius: 10px; padding: 6px 10px; }
   @media (max-width: 700px) {  /* leave the screen to the records */
     #hint { display: none; }
-    #places { position: static; justify-content: center; margin-bottom: 8px; }
+    #places { position: static; max-width: none; justify-content: center; margin-bottom: 8px; }
     #title, #detail, #deck p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #title { font-size: 1.1rem; }
     #music { max-width: 200px; top: 12px; }
@@ -50,7 +51,7 @@
     #deck { padding: 6px 8px; }
     #deck p { max-width: 180px; }
     #panel { padding: 40px 12px 12px; }
-    #controls { gap: 6px; }
+    #controls, #juke { gap: 6px; }
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
   .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
@@ -84,6 +85,7 @@
     <button value="records">Records</button>
     <button value="chair">Armchair</button>
     <button value="frames" id="to-frames" hidden>Awards</button>
+    <button value="jukebox">Jukebox</button>
   </div>
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
@@ -104,6 +106,11 @@
     <button id="flip" hidden>Flip over</button>
     <a id="spotify" class="button" target="_blank" rel="noopener" hidden>Open on Spotify</a>
     <button id="next">Next →</button>
+  </div>
+  <div id="juke" hidden>
+    <button id="juke-previous">← Previous</button>
+    <a id="juke-spotify" class="button" target="_blank" rel="noopener">Open on Spotify</a>
+    <button id="juke-next">Next →</button>
   </div>
   <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out, or the other box to use that one.</p>
 </div>

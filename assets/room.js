@@ -8,6 +8,7 @@ const { connect, player, fetchTracks, notice } = await import(`./room_player.js$
 const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
+const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -526,13 +527,28 @@ const PLACES = {  // what to say away from the records
   chair: ['', 'Drag to look around. Click the records to get up.'],
   frames: ['Your listening, all time', 'Click anywhere else to go back'],
 };
+const count = (n, thing) => `${n.toLocaleString('en-GB')} ${thing}${n === 1 ? '' : 's'}`;
+function describeJukebox() {
+  const list = jukebox.current;
+  if (!list) message('The jukebox', NO_PLAYLISTS[jukebox.status]);
+  else message(list.name, [list.songs === null ? '' : count(list.songs, 'song'), list.owner && `by ${list.owner}`,
+                           `${list.index + 1} of ${jukebox.playlists.length}`].filter(Boolean).join(' · '));
+  if (list) jukebox.say(list.name, list.songs === null ? '' : count(list.songs, 'song'));
+  $('juke').hidden = !list;
+  if (!list) return;
+  $('juke-previous').disabled = list.index === 0;
+  $('juke-next').disabled = list.index === jukebox.playlists.length - 1;
+  $('juke-spotify').href = list.link;
+}
+
 function describe() {
   if (!current()) return;
   document.body.dataset.spot = spot;
   for (const button of $('places').children) button.setAttribute('aria-pressed', button.value === spot);
   const record = current(), hand = inHand(), playing = onDeck();
+  describeJukebox();
   if (PLACES[spot]) message(...PLACES[spot]);
-  else message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
+  else if (spot === 'records') message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
   $('previous').disabled = record.index === 0;
   $('next').disabled = record.index === active.records.length - 1;
   for (const { kind } of boxes) $(kind).setAttribute('aria-pressed', kind === active.kind);
@@ -541,7 +557,8 @@ function describe() {
   $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = spot === 'door' ? `Click the records to walk over to them, or the armchair to sit down.${frames ? ' Your awards are by the bar.' : ''}` : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
+  $('hint').textContent = spot === 'door' ? `Click the records to walk over to them, or the armchair to sit down.${frames ? ' Your awards are by the bar.' : ''} The jukebox in the far corner has your playlists.`
+    : spot === 'jukebox' ? (jukebox.current ? 'Scroll, drag or use the arrow keys to flick through your playlists.' : '') : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
     : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
@@ -805,6 +822,13 @@ const spots = {
     const down = y - back * tan * .07;  // a little low, so the words at the bottom of the screen don't cover them
     return { ...lookFrom(x - back, down - sway.y * .3 * drift, z + sway.x * .5 * drift, x, down, z), view, near: back + 14, far: back + 70 };
   },
+  jukebox() {
+    const view = 36, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), face = JUKEBOX.x - JUKEBOX.deep / 2;
+    const back = Math.max(14.5, JUKEBOX.wide * 1.1 / (tan * camera.aspect)), drift = calm ? 0 : 1;
+    const middle = ROOM.floor + JUKEBOX.window - back * tan * .09;  // the covers a little above the middle, clear of the words
+    return { ...lookFrom(face - back, 2.8 - sway.y * .3 * drift, JUKEBOX.z + sway.x * .5 * drift, face, middle, JUKEBOX.z),
+             view, near: back + 14, far: back + 70 };
+  },
   records() {
     const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
     return { ...lookFrom(focus.x + Math.sin(around) * Math.cos(up) * distance, focus.y + Math.sin(up) * distance,
@@ -812,7 +836,8 @@ const spots = {
              view: RECORDS_VIEW, near: distance + 14, far: distance + 60 };
   },
 };
-let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames
+let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames or the jukebox
+const SIDE_TRIPS = ['frames', 'jukebox'];
 // Where you look from the armchair, in radians left/right and up/down of straight ahead, on its way to `to`
 const looking = { across: 0, up: 0, to: { across: 0, up: 0 } };
 function lookAround(across, up) {
@@ -833,7 +858,8 @@ function turnBetween(from, to, t) {  // the head stays level all the way
 function go(place) {
   if (place === spot) return;
   putBack();
-  if (place === 'frames') cameFrom = spot;
+  if (SIDE_TRIPS.includes(place) && !SIDE_TRIPS.includes(spot)) cameFrom = spot;
+  if (place === 'jukebox' && !jukebox.playlists.length) fillJukebox();
   glide.from = { aim: glide.done === 1 ? spots[spot]().aim : null, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
                  near: scene.fog.near, far: scene.fog.far };
   spot = place;
@@ -914,6 +940,35 @@ async function hangFrames() {
   frames = buildFrames({ THREE, scene, drawn, write }, found);
   $('awards').replaceChildren(...frames.words.map(words => Object.assign(document.createElement('li'), { textContent: words })));
   $('to-frames').hidden = false;
+  describe();
+}
+
+// ---------- the jukebox ----------
+const NO_PLAYLISTS = {
+  loading: 'Fetching your playlists…',
+  connected: 'There are no playlists in your Spotify library yet.',
+  disconnected: 'Press Connect Spotify at the top to fill it with your playlists.',
+  unavailable: 'No Spotify app is set up, so it has no playlists.',
+  refused: "Spotify wouldn't show your playlists. Press Connect Spotify to log in again.",
+  elsewhere: 'It only shows playlists on the computer running the app.',
+  offline: "Couldn't fetch your playlists. Walk away and come back to try again.",
+};
+let jukebox;
+async function fillJukebox() {  // asked again on the next visit unless it worked
+  if (jukebox.status === 'loading') return;
+  jukebox.status = 'loading';
+  let answer;
+  try {
+    const response = await fetch('/room/playlists.json');
+    answer = response.ok ? await response.json() : { status: response.status === 403 ? 'elsewhere' : 'offline' };
+  } catch { answer = { status: 'offline' }; }
+  jukebox.status = answer.status;
+  if (answer.status === 'refused') $('connect').hidden = false;
+  jukebox.show(answer.playlists ?? []);
+  describe();
+}
+function turnJukebox(to) {
+  jukebox.target = clamp(to, 0, Math.max(0, jukebox.playlists.length - 1));
   describe();
 }
 
@@ -999,6 +1054,7 @@ function frame(now) {
     }
   }
   settleDown(dt, now);
+  jukebox.move(dt, calm ? 40 : 11);
   moveCamera(dt);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
@@ -1021,14 +1077,15 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, dial, sideboard, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, dial, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
-  if (spot !== 'records') return { place: top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : 'records' };
-  if (top === sideboard) return {};
+  if (spot === 'jukebox' && top === jukebox.group) return { playlist: jukebox.hit(hit) };
+  if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : 'records' };
+  if (top === sideboard || top === jukebox.group) return {};
   if (top === deck) return { deck: true };
   if (top === dial) return { dial: first.point.x < dial.position.x ? -1 : 1 };
   if (top.userData.box) return { box: top.userData.box };
@@ -1044,7 +1101,7 @@ function pick(event) {
 
 function listen() {
   let drag = null, wheelRest = 0;
-  const flicking = () => spot === 'records' && !inHand();
+  const flicking = () => spot === 'records' && !inHand(), flippingLists = () => spot === 'jukebox' && jukebox.playlists.length > 0;
   const reach = e => { const { box: under } = pick(e); if (under && !inHand()) use(under); };  // flick the box you're pointing at
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -1053,16 +1110,20 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
-      drag.from = active.target;
+      drag.from = spot === 'jukebox' ? jukebox.target : active.target;
     }
     if (drag.moved && spot === 'chair') {  // pull the room round
       canvas.classList.add('dragging');
       lookAround((e.clientX - drag.x - drag.across) * .0032, (e.clientY - drag.y - drag.down) * .0026);
       drag.across = e.clientX - drag.x; drag.down = e.clientY - drag.y;
+    }
+    if (drag.moved && flippingLists()) {  // pull to the left = next playlist
+      canvas.classList.add('dragging');
+      turnJukebox(drag.from - (e.clientX - drag.x) / 110);
     }
     if (drag.moved && flicking()) {  // pull towards you = next record
       canvas.classList.add('dragging');
@@ -1075,10 +1136,11 @@ function listen() {
     const { moved } = drag;
     drag = null;
     canvas.classList.remove('dragging');
-    if (moved) { if (flicking()) goTo(Math.round(active.target)); return; }
+    if (moved) { if (flicking()) goTo(Math.round(active.target)); else if (flippingLists()) turnJukebox(Math.round(jukebox.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (spot === 'frames') { if (clicked.place !== 'frames') go(cameFrom); return; }
+    if (spot === 'jukebox') { if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
     if (clicked.dial) turnBy(clicked.dial);
     else if (clicked.deck) playOrPause();
@@ -1094,25 +1156,32 @@ function listen() {
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     if (spot === 'door' && Math.abs(e.deltaY) > 4) go('records');
-    if (!flicking() || drag || glide.done < 1) return;
-    if (!wheelRest) reach(e);
-    const pixels = e.deltaY * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 400 : 1);
-    active.target = clamp(active.target + clamp(pixels / 110, -1, 1), 0, active.records.length - 1);
+    if (!(flicking() || flippingLists()) || drag || glide.done < 1) return;
+    const lists = flippingLists(), way = lists && Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!wheelRest && !lists) reach(e);
+    const pixels = way * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 400 : 1);
+    if (lists) turnJukebox(jukebox.target + clamp(pixels / 110, -1, 1));
+    else active.target = clamp(active.target + clamp(pixels / 110, -1, 1), 0, active.records.length - 1);
     describe();
     clearTimeout(wheelRest);
     wheelRest = setTimeout(() => {
       wheelRest = 0;
-      if (!drag) { active.target = Math.round(active.target); describe(); }
+      if (!drag) { active.target = Math.round(active.target); turnJukebox(Math.round(jukebox.target)); }
     }, 140);
   }, { passive: false });
 
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
     const onButton = e.target.closest?.('button, a');
-    const place = { 1: 'door', 2: 'records', 3: 'chair' }[e.key];
+    const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox' }[e.key];
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
-    if (spot === 'frames' && e.key === 'Escape') { go(cameFrom); return; }
+    if (SIDE_TRIPS.includes(spot) && e.key === 'Escape') { go(cameFrom); return; }
+    if (spot === 'jukebox') {
+      const at = Math.round(jukebox.target);
+      const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: Infinity }[e.key];
+      if (to !== undefined) { e.preventDefault(); turnJukebox(to); return; }
+    }
     if (spot === 'chair') {
       const turn = { ArrowLeft: [.22, 0], ArrowRight: [-.22, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key];
       if (turn) { e.preventDefault(); lookAround(...turn); return; }
@@ -1143,6 +1212,8 @@ function listen() {
     if (e.detail) button.blur();  // clicked, not chosen from the keyboard: don't leave the keyboard on it
     go(button.value);
   };
+  $('juke-previous').onclick = () => turnJukebox(Math.round(jukebox.target) - 1);
+  $('juke-next').onclick = () => turnJukebox(Math.round(jukebox.target) + 1);
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
@@ -1162,6 +1233,7 @@ function listen() {
 buildBar();
 buildTurntable();
 buildDial();
+jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '' });
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);
@@ -1174,6 +1246,7 @@ try {
     watchForStirring();
     listen();
     hangFrames().catch(console.warn);
+    fillJukebox();
     $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');

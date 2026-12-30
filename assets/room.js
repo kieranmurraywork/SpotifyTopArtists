@@ -9,6 +9,7 @@ const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
+const { buildWallLights, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -158,6 +159,7 @@ function box(w, h, d, x, y, z, material, parent = scene) {
 }
 
 let armchair;  // { chair, facing }
+const UNIT = { x: 1.4, wide: 16.4, top: 0 };
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
   buildRoom({ THREE, scene, box, drawn, wood, glow });
@@ -166,14 +168,14 @@ function buildBar() {
   const counterWood = wood('#2b160d', '#0d0502', 260);
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;
   counterWood.repeat.set(2, 2);
-  box(16.4, .5, 1, 0, -.25, .5, new THREE.MeshPhongMaterial({ map: counterWood, specular: 0x5a4030, shininess: 45 }), sideboard);
+  box(UNIT.wide, .5, 1, 0, -.25, .5, new THREE.MeshPhongMaterial({ map: counterWood, specular: 0x5a4030, shininess: 45 }), sideboard);
   const body = box(15.8, -ROOM.floor - .5, .96, 0, (ROOM.floor - .5) / 2, .48,
                    new THREE.MeshLambertMaterial({ map: wood('#3a1c0f', '#120603'), emissive: 0x1c0b05 }), sideboard);
   body.castShadow = false;
   const seam = new THREE.MeshBasicMaterial({ color: 0x0c0402 }), pull = new THREE.MeshBasicMaterial({ color: 0x8a6030 });
   for (const x of [-3.95, 0, 3.95]) box(.07, 6.6, .01, x, -4, .966, seam, sideboard);
   for (const x of [-4.5, -.5, .5, 4.5]) box(.14, .7, .02, x, -3.4, .975, pull, sideboard);
-  sideboard.position.set(1.4, 0, ROOM.left);
+  sideboard.position.set(UNIT.x, 0, ROOM.left);
   scene.add(sideboard);
 
   const wallLight = new THREE.PointLight(AMBER, 34, 24, 1.6);  // what the bulbs throw on the wall and counter
@@ -271,7 +273,7 @@ sleeveShape.clearGroups();  // three things to draw per sleeve instead of six: i
 sleeveShape.addGroup(0, 24, 0); sleeveShape.addGroup(24, 6, 1); sleeveShape.addGroup(30, 6, 2);
 
 function buildRecord(data, index, home) {
-  const record = { ...data, index, box: home, single: home === songs, color: new THREE.Color(0x5a3a26),
+  const record = { ...data, index, box: home, single: home === songs, color: new THREE.Color(0x5a3a26), light: SOFT_WHITE,
                    held: 0, heldWanted: false, deck: 0, deckWanted: false, flipped: false, turn: 0 };
   const edge = new THREE.MeshLambertMaterial({ color: record.color });
   const front = new THREE.MeshLambertMaterial({ emissive: 0xffffff, emissiveIntensity: 0 });
@@ -306,6 +308,7 @@ function loadCover(record) {
     c.drawImage(texture.image, 0, 0, 1, 1);  // the cover's average colour, for the spine, back and label
     const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
     record.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+    record.light = strongColour(texture.image);
     edge.color.copy(record.color);
     if (!back.map) back.color.copy(record.color);
     if (record.sharp && picture !== record.cover) texture.dispose();  // the full one got here first
@@ -973,6 +976,15 @@ function lightIncense() {
   incense.forEach(({ tip }, i) => flickering.push({ glow: tip, base: .6, depth: .35, seed: 3 + i * 5 }));
 }
 
+// ---------- lights in the album's colour ----------
+let shine, wallColour = null;
+function lightUp(dt) {
+  const record = onDeck();
+  if (!record) wallColour = null;
+  else if (record.deck === 1) wallColour = record.light;  // until it is down, the last one's colour stays
+  shine(dt, wallColour);
+}
+
 // ---------- the jukebox ----------
 const NO_PLAYLISTS = {
   loading: 'Fetching your playlists…',
@@ -1109,6 +1121,7 @@ function frame(now) {
   settleDown(dt, now);
   jukebox.move(dt, calm ? 40 : 11);
   if (!calm) jukebox.scroll(dt);
+  lightUp(dt);
   moveCamera(dt);
   for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
@@ -1293,6 +1306,7 @@ buildBar();
 buildTurntable();
 buildDial();
 lightIncense();
+shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
 jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();
 addEventListener('resize', resize);

@@ -1174,7 +1174,7 @@ function frame(now) {
   lightUp(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   moveCamera(dt);
-  if (!calm) outside.drift(now / 1000);
+  if (!calm) outside.drift(now / 1000, camera);
   for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }

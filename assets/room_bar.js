@@ -82,7 +82,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
       shade(along(-15), 28.5, 28, 7);  // booths
       for (const [x, z] of [[9.5, 17.5], [15.5, 9]]) shade(along(x - 1.5), z + 4.1, 3, 3);
     }), middle.x, ROOM.floor, middle.z, -quarter, 0);
-  surface(wide, deep, painted(wide, deep, '#0d0504', [[along(26), 21.6, 9, .14], [along(26), 15.6, 9, .14], [along(26), 9.6, 9, .14]], (c, scale, w, h) => {
+  surface(wide, deep, painted(wide, deep, '#0d0504', [[along(33), 14.8, 11, .16]], (c, scale, w, h) => {
     c.fillStyle = '#070202'; for (let x = 4; x < w / scale; x += 8) c.fillRect(x * scale, 0, .9 * scale, h);
   }), middle.x, ROOM.ceiling, middle.z, quarter, 0);
 
@@ -105,7 +105,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
                                blending: THREE.AdditiveBlending }));
   scene.add(haze);
 
-  // lamps on long cords: over the records, over the bar
+  // a lamp on a long cord over the records (the bar is lit from behind its bottles)
   const shade = new THREE.CylinderGeometry(.35, 1.15, 1, 28, 1, true), cord = new THREE.CylinderGeometry(.03, .03, 1, 6);
   const tin = plain({ color: 0x1d120c, side: THREE.DoubleSide }), bulb = new THREE.SphereGeometry(.32, 16, 12), hot = plain({ color: 0xffdca6 });
   const pendant = (x, y, z, size) => {
@@ -119,7 +119,6 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
     glow(x, y - .6, z, size, .8, true);
   };
   pendant(2.2, 11.2, 5.5, 6);
-  for (const z of [4, 10, 16]) pendant(26.5, 9, z, 6);
   // lamps on the right wall
   for (const x of [20, 6, -8, -22]) {
     const globe = new THREE.Mesh(bulb, hot);

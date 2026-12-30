@@ -42,7 +42,7 @@ export function fader() {
   return fade;
 }
 
-// The lights of the house: the hanging lamps, the wall lamps, the strings of bulbs and the shelves behind the bar. Their
+// The lights of the house: the hanging lamp, the wall lamps, the strings of bulbs and the shelves behind the bar. Their
 // light is mostly painted on, so turning them off also darkens the pictures it is painted into, down to moonlight.
 // Returns { add(light, its colour in the dark, its strength in the dark), paint(material): it darkens too, dims(root,
 // but not in these): everything in it does, set(on, atOnce), move(dt) }

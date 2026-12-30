@@ -42,30 +42,31 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm
   const low = SHELVES[0] - .2, high = SHELVES.at(-1) + 3, tall = high - low;
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(wide, tall), plain({ map: drawn(1024, Math.round(1024 * tall / wide), (c, w, h) => {
     c.fillStyle = '#1c0a05'; c.fillRect(0, 0, w, h);
-    for (const shelf of SHELVES) {  // a strip of light along the back of each shelf
+    for (const shelf of SHELVES) {  // lit from behind: a glowing sheet, brightest low down where its strip of light is
       const y = h * (high - shelf) / tall, reach = h * 2.9 / tall;
       const g = c.createLinearGradient(0, y, 0, y - reach);
-      g.addColorStop(0, '#c8742a'); g.addColorStop(.25, '#8e4617'); g.addColorStop(1, '#3a1609');
+      g.addColorStop(0, '#ffd08a'); g.addColorStop(.12, '#f5a850'); g.addColorStop(.5, '#d07a30'); g.addColorStop(1, '#8a4218');
       c.fillStyle = g; c.fillRect(0, y - reach, w, reach);
     }
     const sides = c.createLinearGradient(0, 0, w, 0);
-    sides.addColorStop(0, 'rgba(10,3,1,.75)'); sides.addColorStop(.2, 'rgba(10,3,1,0)');
-    sides.addColorStop(.8, 'rgba(10,3,1,0)'); sides.addColorStop(1, 'rgba(10,3,1,.75)');
+    sides.addColorStop(0, 'rgba(10,3,1,.5)'); sides.addColorStop(.12, 'rgba(10,3,1,0)');
+    sides.addColorStop(.88, 'rgba(10,3,1,0)'); sides.addColorStop(1, 'rgba(10,3,1,.5)');
     c.fillStyle = sides; c.fillRect(0, 0, w, h);
   }) }));
   panel.rotation.y = -quarter;
   panel.position.set(wall, (low + high) / 2, middle);
   scene.add(panel);
+  glow(wall - 1.7, (low + high) / 2, middle, 1, .3).scale.set(wide * 1.7, tall * 1.9, 1);  // what spills out into the room
   for (const y of SHELVES) block(1.5, .18, wide, wall - .75, y - .09, middle, trim);
   block(1.7, .3, wide + .8, wall - .8, high + .15, middle, trim);
   for (const z of [FROM - .2, TO + .2]) block(1.6, tall, .4, wall - .8, (low + high) / 2, z, dark);
 
-  // across a bottle: dark edges, a shine down one side and a paper label facing the room
+  // across a bottle: the light comes through the glass, less at its thick edges, and not through its paper label
   const bottleSkin = drawn(256, 256, (c, w, h) => {
     const g = c.createLinearGradient(w * .5, 0, w, 0);
-    for (const [at, shade] of [[0, '#3c3c3c'], [.25, '#8c8c8c'], [.36, '#ffffff'], [.44, '#9a9a9a'], [.8, '#777777'], [1, '#3c3c3c']]) g.addColorStop(at, shade);
+    for (const [at, shade] of [[0, '#2c2c2c'], [.16, '#8c8c8c'], [.34, '#ffffff'], [.5, '#e4e4e4'], [.68, '#ffffff'], [.86, '#8c8c8c'], [1, '#2c2c2c']]) g.addColorStop(at, shade);
     c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#ffe9c4'; c.fillRect(w * .62, h * (1 - .355), w * .26, h * .07);
+    c.fillStyle = '#8a7a62'; c.fillRect(w * .62, h * (1 - .355), w * .26, h * .07);
   });
   const outline = points => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 14);
   const shapes = [

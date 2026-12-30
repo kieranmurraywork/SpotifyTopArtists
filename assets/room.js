@@ -313,6 +313,8 @@ function loadCover(record) {
     record.light = strongColour(texture.image);
     edge.color.copy(record.color);
     if (!back.map) back.color.copy(record.color);
+    record.picture = texture.image;
+    paintLabel(record);  // if its disc is already out
     if (record.sharp && picture !== record.cover) texture.dispose();  // the full one got here first
     else show(texture);
   }, undefined, () => show(plainCover(record)));
@@ -420,9 +422,32 @@ const bigLabelShape = new THREE.CylinderGeometry(SLEEVE * .23, SLEEVE * .23, .02
 const holeShape = new THREE.CylinderGeometry(SLEEVE * .012, SLEEVE * .012, .024, 16).rotateX(Math.PI / 2);
 const holeMaterial = new THREE.MeshBasicMaterial({ color: 0x050505 });
 
-// The paper label: the cover's colour with the names around it, so you can see it turn
-const labelTexture = record => drawn(256, 256, (c, w) => {
+function edgeColour(picture) {
+  const size = 24, c = Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d', { willReadFrequently: true });
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(picture, 0, 0, size, size);
+  const { data } = c.getImageData(0, 0, size, size), sum = [0, 0, 0];
+  let many = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (x > 0 && y > 0 && x < size - 1 && y < size - 1) continue;
+    for (const i of [0, 1, 2]) sum[i] += data[(y * size + x) * 4 + i];
+    many++;
+  }
+  return `rgb(${sum.map(total => Math.round(total / many))})`;
+}
+
+// The paper label: the cover, whole (Spotify's rules: never cropped), in a ring the colour of its edges.
+// Without one, the names.
+const labelTexture = record => drawn(512, 512, (c, w) => {
   c.fillStyle = `#${record.color.getHexString()}`; c.fillRect(0, 0, w, w);
+  if (record.picture) {
+    const side = w * .7;  // its corners just reach the label's edge
+    c.imageSmoothingQuality = 'high';
+    c.fillStyle = edgeColour(record.picture); c.fillRect(0, 0, w, w);
+    c.drawImage(record.picture, (w - side) / 2, (w - side) / 2, side, side);
+    return;
+  }
+  c.scale(2, 2); w /= 2;
   const { r, g, b } = record.color;
   c.fillStyle = c.strokeStyle = r * .3 + g * .6 + b * .1 > .25 ? '#1a100a' : '#f3e6d2';
   c.textAlign = 'center'; c.textBaseline = 'top';
@@ -431,6 +456,13 @@ const labelTexture = record => drawn(256, 256, (c, w) => {
   c.globalAlpha = .4; c.lineWidth = 3;
   c.beginPath(); c.arc(w / 2, w / 2, w * .45, 0, 7); c.stroke();
 });
+
+function paintLabel(record) {
+  const label = record.disc?.children[1].material[1];
+  if (!label) return;
+  label.map?.dispose();
+  label.map = labelTexture(record);
+}
 
 function giveDisc(record) {
   if (record.disc) return;

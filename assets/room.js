@@ -811,11 +811,12 @@ const spots = {
   },
   chair() {
     const drift = calm ? 0 : listening.amount, { time } = listening;
-    const across = armchair.facing + .13 + looking.across + Math.sin(time * .07) * .16 * drift;
+    const across = armchair.facing + .18 + looking.across + Math.sin(time * .07) * .16 * drift;
     const up = -.06 + looking.up + Math.sin(time * .045) * .035 * drift;
     const x = -12.7, y = 4.2, z = 12.4;  // sitting down
+    const wide = THREE.MathUtils.radToDeg(2 * Math.atan(.95 / camera.aspect));  // from the cover that is playing to the awards
     return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)), aim: null,  // nothing in particular to look at
-             view: camera.aspect > 1.1 ? 56 : 74, near: 34, far: 110 };
+             view: clamp(wide, 56, 74), near: 34, far: 110 };
   },
   frames() {
     const { x, y, z, w, h } = FRAMES, view = 40, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2));
@@ -1052,15 +1053,17 @@ function resize() {
   const wide = camera.aspect > 1.1;  // turntable beside the crate; on a narrow screen, in front of it
   if (wide) {
     distance = Math.max(11.8, 12.7 / (2 * tan * camera.aspect) + 1);
-    focus.set(1.35, 1.9, .2);
-    albums.goal.set(0, 0, 0);
-    songs.goal.set(-3.3, 0, .27);
-    deck.position.set(4.75, 0, 1.1);
-    shown.position.set(4.6, .5, -1.5);  // its bottom edge
-    stand.position.set(4.6, .25, -1.45);
-    calendar.group.position.set(2.25, 3.68, WALL_Z + .55);  // just clear of a record standing up in the crate
-    calendar.group.scale.setScalar(.78);
-    incense[0].group.position.set(6.8, 0, -2.6);
+    focus.set(1.8, 1.9, .2);
+    // left to right: the sleeve on its stand, the turntable, the singles, the albums, so nothing
+    // stands between the armchair and the cover that is playing
+    shown.position.set(-3.05, .5, -1.3);  // its bottom edge
+    stand.position.set(-3.05, .25, -1.25);
+    deck.position.set(-1.15, 0, 1.1);
+    songs.goal.set(2.4, 0, .27);
+    albums.goal.set(5.35, 0, 0);
+    calendar.group.position.set(2.5, 3.4, WALL_Z + .55);
+    calendar.group.scale.setScalar(.88);
+    incense[0].group.position.set(-5.7, 0, -2.9);
   } else {
     incense[0].group.position.set(2.5, 0, -2.9);
     distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
@@ -1073,7 +1076,8 @@ function resize() {
     calendar.group.position.set(0, 6.2, WALL_Z + .55);  // out of sight from the records: there the list does its job
     calendar.group.scale.setScalar(1);
   }
-  shown.turn.setFromAxisAngle(X, -.1);
+  stand.rotation.y = wide ? -.2 : 0;  // a little towards the armchair
+  shown.turn.setFromEuler(new THREE.Euler(-.1, stand.rotation.y, 0, 'YXZ'));
   sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
   const seen = 2 * tan * HELD_DISTANCE;                             // height in view where a record is held
   heldScale = Math.min(seen * .6, seen * camera.aspect * .9 / 1.43) / SLEEVE;

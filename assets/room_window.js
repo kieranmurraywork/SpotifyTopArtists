@@ -77,15 +77,15 @@ const SKY = `
     float bend = .5 + (luck - .5) * .5 + .05 * sin(g.y * 5. + luck * 40.) + .03 * sin(g.y * 11.);
     vec2 off = (f - vec2(bend, slide)) / many;
     off.y *= off.y > 0. ? .62 : 1.;  // longer above, like a tear
-    float size = .12 + .07 * hash(cell + 4.), away = length(off) / size, drop = smoothstep(1., .75, away) * there;
+    float size = .07 + .04 * hash(cell + 4.), away = length(off) / size, drop = smoothstep(1., .75, away) * there;
     float up = off.y / .62, left = smoothstep(.8 / many.y * (.93 - slide), 0., up) * step(0., up) * there;  // the trail, drying from the top
-    float beads = smoothstep(.075 * left, .03 * left, length(vec2(off.x, (fract(g.y * 6.) - .5) / 6.)));
-    float trail = smoothstep(.075, .035, abs(off.x)) * left;
-    return vec3(off / size * drop + vec2(off.x * 7., 0.) * trail * .5, max(drop, max(beads * step(.01, left), trail * .6)));
+    float beads = smoothstep(.045 * left, .018 * left, length(vec2(off.x, (fract(g.y * 6.) - .5) / 6.)));
+    float trail = smoothstep(.045, .02, abs(off.x)) * left;
+    return vec3(off / size * drop + vec2(off.x * 11., 0.) * trail * .5, max(drop, max(beads * step(.01, left), trail * .6)));
   }
   vec3 resting(vec2 g) {  // small ones that come and go
     vec2 cell = floor(g * 5.5), seat = .25 + .5 * vec2(hash(cell + 21.), hash(cell + 37.)), off = (fract(g * 5.5) - seat) / 5.5;
-    float luck = hash(cell + 11.), t = fract(time * .03 + luck * 17.), size = (.022 + .055 * luck * luck) * smoothstep(0., .25, t) * smoothstep(1., .85, t) + 1e-4;
+    float luck = hash(cell + 11.), t = fract(time * .03 + luck * 17.), size = (.018 + .036 * luck * luck) * smoothstep(0., .25, t) * smoothstep(1., .85, t) + 1e-4;
     float drop = smoothstep(1., .7, length(off) / size) * step(.5, luck);
     return vec3(off / size * drop, drop);
   }

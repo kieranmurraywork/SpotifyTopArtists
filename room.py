@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 import dashboard_stats
 import missing_covers
 import room_login
+import room_playlists
 import spotify_lookup
 import SpotifyStreamingHistory
 
@@ -122,6 +123,7 @@ def attach(app):
     """Add /room and what it loads to the web app."""
     app.add_static_files("/room-lib", THREE_FOLDER)
     room_login.attach(app)
+    room_playlists.attach(app)
 
     @app.get("/room", response_class=HTMLResponse)
     def room_page():

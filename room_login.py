@@ -18,7 +18,9 @@ from spotipy.oauth2 import CacheFileHandler
 
 import main
 
-SCOPE = "streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state"
+# (a login saved with fewer permissions than this counts as disconnected, so the room offers Connect again)
+SCOPE = ("streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state "
+         "playlist-read-private playlist-read-collaborative")
 CACHE_PATH = ".cache-room"
 # Spotify only accepts an address registered in its developer dashboard, to the letter, and
 # doesn't allow "localhost" there. So connecting works on port 8080 only.

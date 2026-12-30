@@ -3,7 +3,7 @@
 import bundle from '/room-lib/index.js';
 const { THREE } = bundle;
 // same ?v= as this file, so the browser never mixes an old copy with a new one
-const { connect, player } = await import(`./room_player.js${new URL(import.meta.url).search}`);
+const { connect, player, fetchTracks } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -71,21 +71,44 @@ const plainCover = record => drawn(512, 512, (c, w, h) => {
   c.globalAlpha = .7; write(c, record.artist, 40, y + 16, w - 80, 32, 400, 2);
 });
 
-const backCover = record => drawn(768, 768, (c, w, h) => {
-  c.fillStyle = `#${record.color.clone().lerp(new THREE.Color(0x120c09), .72).getHexString()}`;
+// The back of the sleeve: your numbers, then the tracks once they are known. record.rows says where each
+// track is written, so a click can find it.
+const BACK = 1024;
+const backCover = record => drawn(BACK, BACK, (c, w, h) => {
+  const edge = 64, inner = w - 2 * edge, line = y => { c.globalAlpha = .2; c.fillRect(edge, y, inner, 2); };
+  const { r, g, b } = record.color, bright = r * .2 + g * .7 + b * .1;  // the cover's colour, dark enough to read on
+  c.fillStyle = `#${record.color.clone().multiplyScalar(Math.min(.5, .035 / Math.max(bright, .001))).getHexString()}`;
   c.fillRect(0, 0, w, h);
   c.fillStyle = '#f3e6d2'; c.textBaseline = 'top';
-  let y = write(c, record.title, 60, 64, w - 120, 58, 700, 4);
-  c.globalAlpha = .75; write(c, record.artist, 60, y + 8, w - 120, 36, 400, 2);
-  y = 430;
-  for (const [label, value] of [['In your all-time top albums', `Number ${record.rank}`],
-                                ['Played', plays(record).replace('plays', 'times').replace('play', 'time')],
-                                ['First played', record.first_played]]) {
-    c.globalAlpha = .6; write(c, label, 60, y + 6, 330, 24, 400, 1);
-    c.globalAlpha = 1; write(c, value, 400, y, w - 460, 32, 650, 1);
-    y += 84;
-    c.globalAlpha = .2; c.fillRect(60, y - 24, w - 120, 2);
+  let y = write(c, record.title, edge, 60, inner, 56, 700, 2);
+  c.globalAlpha = .75; y = write(c, record.artist, edge, y + 4, inner, 36, 400, 1) + 26;
+  line(y); y += 24;
+  for (const [column, value, label] of [[0, `Number ${record.rank}`, 'in your all-time top albums'],
+                                        [1, plays(record), 'since you first heard it'],
+                                        [2, record.first_played, 'first played']]) {
+    const x = edge + column * inner / 3;
+    c.globalAlpha = 1; write(c, value, x, y, inner / 3 - 24, 32, 650, 1);
+    c.globalAlpha = .6; write(c, label, x, y + 42, inner / 3 - 24, 22, 400, 1);
   }
+  y += 92; line(y); y += 22;
+
+  const tracks = record.tracks ?? [], columns = tracks.length <= 12 ? 1 : tracks.length <= 36 ? 2 : 3;
+  const tall = Math.min(50, (h - 44 - y) / Math.ceil(tracks.length / columns)), size = Math.min(30, tall * .62);
+  const wide = inner / columns;
+  record.rows = tracks.map((track, i) => {
+    const down = i % Math.ceil(tracks.length / columns), row = {
+      x: edge + Math.floor(i / Math.ceil(tracks.length / columns)) * wide, y: y + down * tall, w: wide, h: tall };
+    c.font = `400 ${size}px system-ui, sans-serif`;
+    c.globalAlpha = .55; c.fillText(i + 1, row.x, row.y + (tall - size) / 2);
+    let name = track.name;
+    const room = wide - size * 2.4;
+    if (c.measureText(name).width > room) {
+      while (name && c.measureText(`${name}…`).width > room) name = name.slice(0, -1);
+      name = `${name.trimEnd()}…`;
+    }
+    c.globalAlpha = .95; c.fillText(name, row.x + size * 1.6, row.y + (tall - size) / 2);
+    return row;
+  });
 });
 
 // ---------- the bar ----------
@@ -369,9 +392,12 @@ function describe() {
   $('next').disabled = record.index === records.length - 1;
   $('pull').textContent = hand ? 'Put back' : record === playing ? 'Take off' : 'Pull out';
   $('play').hidden = $('flip').hidden = !hand;
+  $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = hand ? 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
+  $('hint').textContent = hand ? hand.flipped && hand.tracks?.length
+    ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
+    : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
   if (playing) {
     $('deck-title').textContent = player.song || playing.title;
@@ -402,23 +428,43 @@ function pull() {
   if (record.deck > 0) return;  // still on its way back
   if (record.held === 0) { record.flipped = false; record.turn = 0; }
   record.heldWanted = true;
-  if (!record.back.map) {
-    record.back.map = record.back.emissiveMap = backCover(record);
-    record.back.color.set(0xffffff);
-    record.back.needsUpdate = true;
-  }
+  if (!record.back.map) drawBack(record);
+  listTracks(record);
   giveDisc(record);
   describe();
 }
-const flip = () => { const record = inHand(); if (record) record.flipped = !record.flipped; };
 
-function putOn() {  // the record in your hands goes on; one already there goes back to the crate
+function drawBack(record) {
+  record.back.map?.dispose();
+  record.back.map = record.back.emissiveMap = backCover(record);
+  record.back.needsUpdate = true;
+}
+
+// The tracks on the back, and in the "Start from" list for keyboards, screen readers and small screens
+async function listTracks(record) {
+  if (!record.tracks && record.uri) {
+    const tracks = await fetchTracks(record.uri);
+    if (tracks.length) { record.tracks = tracks; drawBack(record); }  // none: asked again next time
+  }
+  if (record !== inHand()) return;
+  $('from').replaceChildren(...(record.tracks ?? []).map((track, i) => new Option(`${i + 1}. ${track.name}`, i)));
+  describe();
+}
+
+function flip() {
+  const record = inHand();
+  if (record) { record.flipped = !record.flipped; describe(); }
+}
+
+function putOn(from = 0) {  // the record in your hands goes on; one already there goes back to the crate
   const record = inHand();
   if (!record) return;
   takeOff();
   player.prepare();
   record.deckWanted = true;
   record.flipped = false;
+  record.from = from;
+  player.cue(record.tracks, from);
   describe();
 }
 
@@ -430,12 +476,15 @@ function takeOff() {
   describe();
 }
 
+// What "Play" starts with: the list's choice while the back is showing, otherwise the first track
+const chosenTrack = () => ($('from').hidden ? 0 : Number($('from').value));
+
 function playOrPause() {
-  if (inHand()) putOn();
+  if (inHand()) putOn(chosenTrack());
   else if (onDeck() && (needleDown() || player.ended)) {
     player.prepare();
-    if (player.ended) player.stop();  // the arm goes back over and starts it again
-    else if (!player.toggle()) player.start(onDeck());
+    if (player.ended) { player.stop(); onDeck().from = 0; }  // the arm goes back over and starts it again
+    else if (!player.toggle()) player.start(onDeck(), onDeck().from);
   }
 }
 player.changed = () => { if (records.length) describe(); };
@@ -535,7 +584,7 @@ function advance(dt) {
   const seated = records.find(record => record.deckWanted && record.deck === 1);
   const before = arm.on;
   arm.on = towards(arm.on, seated && !player.ended ? 1 : 0, 1.1);
-  if (arm.on === 1 && before < 1) player.start(seated);
+  if (arm.on === 1 && before < 1) player.start(seated, seated.from);
 
   const turning = seated && !player.ended && (arm.on < 1 || player.playing);
   spin.speed += ((turning ? RPM / 60 * 2 * Math.PI : 0) - spin.speed) * (1 - Math.exp(-3 * dt));
@@ -617,9 +666,14 @@ const ray = new THREE.Raycaster();
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
   const discs = records.filter(record => record.disc?.visible).map(record => record.disc);
-  const hit = ray.intersectObjects([deck, ...discs, ...records.map(record => record.sleeve)], true)[0]?.object;
+  const first = ray.intersectObjects([deck, ...discs, ...records.map(record => record.sleeve)], true)[0], hit = first?.object;
   const record = hit?.userData.record ?? records.find(({ disc }) => hit && disc === hit.parent);
-  return { record, deck: Boolean(hit && !record) || Boolean(record?.deckWanted) };
+  let track = -1;
+  if (record?.flipped && hit === record.sleeve && first.face.materialIndex === 5 && record.rows) {
+    const x = first.uv.x * BACK, y = (1 - first.uv.y) * BACK;
+    track = record.rows.findIndex(row => x >= row.x && x < row.x + row.w && y >= row.y && y < row.y + row.h);
+  }
+  return { record, track, deck: Boolean(hit && !record) || Boolean(record?.deckWanted) };
 }
 
 function listen() {
@@ -631,7 +685,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) return;
+    if (!drag) { canvas.style.cursor = inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
     if (drag.moved && !inHand()) {  // pull towards you = next record
       canvas.classList.add('dragging');
@@ -648,6 +702,7 @@ function listen() {
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (clicked.deck) playOrPause();
+    else if (hand && clicked.track >= 0) putOn(clicked.track);
     else if (hand) { if (clicked.record === hand) flip(); else pull(); }
     else if (clicked.record && clicked.record !== current()) goTo(clicked.record.index);
     else if (clicked.record) pull();
@@ -666,7 +721,7 @@ function listen() {
   }, { passive: false });
 
   addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
     const onButton = e.target.closest?.('button, a');
     if (['ArrowRight', 'ArrowDown'].includes(e.key)) step(1);
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
@@ -684,7 +739,7 @@ function listen() {
   $('next').onclick = () => step(1);
   $('pull').onclick = pull;
   $('flip').onclick = flip;
-  $('play').onclick = putOn;
+  $('play').onclick = () => putOn(chosenTrack());
   $('pause').onclick = playOrPause;
   $('take-off').onclick = takeOff;
   $('skip').onclick = player.next;

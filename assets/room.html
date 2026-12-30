@@ -16,13 +16,14 @@
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
   #controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-  button, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
+  button, select, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
            background: #2a1a12cc; border: 1px solid #f0a95055; border-radius: 999px; padding: 8px 16px; }
   button:hover:enabled, a.button:hover { background: #4a2c1acc; }
-  button:focus-visible, a.button:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+  #from { max-width: 220px; text-overflow: ellipsis; }
+  button:focus-visible, select:focus-visible, a.button:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
   button:disabled { opacity: .35; cursor: default; }
   #hint { margin: 10px 0 0; font-size: .8rem; opacity: .6; }
-  #music { position: fixed; top: 16px; right: 16px; max-width: min(300px, calc(100vw - 180px)); text-align: right;
+  #music { position: fixed; top: 16px; right: 16px; max-width: min(350px, calc(100vw - 180px)); text-align: right;
            display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   #deck { background: #0b0706cc; border-radius: 14px; padding: 10px 12px; }
   #deck p { margin: 0 0 2px; font-size: .85rem; overflow-wrap: anywhere; }
@@ -43,7 +44,7 @@
     #deck p { max-width: 180px; }
     #panel { padding: 40px 12px 12px; }
     #controls { gap: 6px; }
-    button, a.button { padding: 7px 12px; font-size: .85rem; }
+    button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
   [hidden] { display: none !important; }
 </style>
@@ -72,6 +73,7 @@
   <div id="controls" hidden>
     <button id="previous">← Previous</button>
     <button id="pull">Pull out</button>
+    <select id="from" aria-label="Start from track" hidden></select>
     <button id="play" hidden>Play</button>
     <button id="flip" hidden>Flip over</button>
     <a id="spotify" class="button" target="_blank" rel="noopener" hidden>Open on Spotify</a>

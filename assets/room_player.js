@@ -152,13 +152,14 @@ function finish() {  // the needle reached the middle
 export const player = {
   playing: false,
   ended: false,
+  cued: 0,               // where the needle goes down
   song: '', artist: '',  // '' until Spotify says what it is playing
   changed() {},          // set by the room: something above changed
 
   // 0 to 1 through the record: where the arm is
   get progress() {
     if (player.ended) return 1;
-    if (!song) return 0;
+    if (!song) return player.cued;
     const position = Math.min(song.duration, song.position + (player.playing ? performance.now() - song.at : 0));
     const whole = album?.tracks.reduce((sum, track) => sum + track.ms, 0);
     if (!whole || song.index < 0) return song.duration ? position / song.duration : 0;
@@ -169,8 +170,14 @@ export const player = {
   // Call from the click itself: browsers only allow sound that a click asked for
   prepare() { sdk?.activateElement(); },
 
-  // The needle is down: play the record from its first track. Without Spotify it turns silently.
-  async start(record) {
+  // Say which track a record will start from, before the arm goes over
+  cue(tracks = [], from = 0) {
+    const length = list => list.reduce((sum, track) => sum + track.ms, 0);
+    player.cued = from ? length(tracks.slice(0, from)) / length(tracks) : 0;
+  },
+
+  // The needle is down: play the record from that track on. Without Spotify it turns silently.
+  async start(record, from = 0) {
     const mine = ++turn;
     Object.assign(player, { playing: true, ended: false, song: '', artist: '' });
     song = null; elsewhere = false; album = null;
@@ -182,7 +189,7 @@ export const player = {
     if (!ready) { player.playing = false; player.changed(); return; }  // openPlayer said why
     album = { uri: record.uri, tracks, heard: false };
     try {
-      await ask(`/play?device_id=${device ?? ready}`, { context_uri: record.uri, offset: { position: 0 }, position_ms: 0 });
+      await ask(`/play?device_id=${device ?? ready}`, { context_uri: record.uri, offset: { position: from }, position_ms: 0 });
       if (mine !== turn) { if (!album) sdk.pause(); return; }  // taken off meanwhile
     } catch (error) {
       if (mine === turn) { album = null; stopped(error.message); }
@@ -212,7 +219,7 @@ export const player = {
     turn++;
     if (album) sdk?.pause();
     album = song = null;
-    Object.assign(player, { playing: false, ended: false, song: '', artist: '' });
+    Object.assign(player, { playing: false, ended: false, cued: 0, song: '', artist: '' });
     player.changed();
   },
 
@@ -228,7 +235,7 @@ export const player = {
   },
 };
 
-async function fetchTracks(uri) {
+export async function fetchTracks(uri) {
   try {
     const response = await fetch(`/room/tracks.json?album=${encodeURIComponent(uri)}`);
     return response.ok ? await response.json() : [];

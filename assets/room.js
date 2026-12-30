@@ -565,6 +565,12 @@ const dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
 dim.renderOrder = 5;
 dim.position.z = -5.4;
 camera.add(dim);
+// Late in the evening everything is a little darker
+const evening = new THREE.Mesh(dim.geometry, dim.material.clone());
+evening.material.depthTest = false;
+evening.renderOrder = 6;
+evening.position.z = -5.4;
+camera.add(evening);
 
 // ---------- state ----------
 // Each record: held (0 in the crate, 1 in your hands), deck (0 to 1: on its way to the turntable, then on it)
@@ -580,7 +586,7 @@ const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
   bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
   chair: ['', 'Drag to look around. Click a lamp or candle to switch it, or the records to get up.'],
-  get window() { return [outside.sky.title, 'Click anywhere else to go back']; },
+  get window() { return [outside.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
 };
 const pauseWord = () => (player.ended ? 'Play again' : player.playing ? 'Pause' : 'Play');
@@ -1241,6 +1247,11 @@ function frame(now) {
   driftWisps(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   moveCamera(dt);
+  const { title } = outside;
+  outside.update(dt);
+  if (spot === 'window' && title !== outside.title) describe();
+  evening.material.opacity = .16 * outside.late;
+  evening.visible = outside.late > 0;
   if (!calm) outside.drift(now / 1000, camera);
   for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);

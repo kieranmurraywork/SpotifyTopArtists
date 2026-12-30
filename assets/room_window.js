@@ -1,17 +1,34 @@
-// The window in the right wall, and what the weather is doing outside. The sky is worked out from the direction you
-// look in, so it stays far away as you move. To add conditions, add an entry to SKIES and call show() with its name.
+// The window in the right wall, and what it is like outside: the time of day (by the clock, or always night) over
+// the city or the hills. The sky is worked out from the direction you look in, so it stays far away as you move.
 export const WINDOW = { x: 13, y: 7.9, w: 10, h: 9.6 };
 
-export const SKIES = {
-  city: { title: 'A starry night over the city', top: 0x040818, low: 0x24365e, haze: 0xb0704a, land: 0x04060c, light: 0x7f9fe0,
-          stars: 1, moon: 1, milky: .7, city: 1 },
-  hills: { title: 'A starry night', top: 0x040818, low: 0x1f3a68, haze: 0x6a6a8a, land: 0x03050a, light: 0x7f9fe0,
-           stars: 1, moon: 1, milky: 1, city: 0 },  // stars, moon, milky (way): how strong, 0 for none; city: 1, or 0 for open country
+// The times of day blend into each other. stars, moon, milky (way), clouds: how strong; lamps: how many windows are
+// lit; sun: daylight on the buildings; shine: how strongly its light falls on the wall round the window
+const TIMES = {
+  night: { top: 0x040818, low: 0x24365e, haze: 0xb0704a, land: 0x04060c, light: 0x7f9fe0, stars: 1, moon: 1, milky: .7, clouds: 0, lamps: 1, sun: 0, shine: .16 },
+  dawn: { top: 0x24406e, low: 0xd98f7c, haze: 0xffb478, land: 0x15182a, light: 0xe0a090, stars: .12, moon: .25, milky: 0, clouds: .35, lamps: .45, sun: .3, shine: .2 },
+  day: { top: 0x2a66b4, low: 0x9cc3e6, haze: 0xdfe8f0, land: 0x39465a, light: 0xc4dcff, stars: 0, moon: 0, milky: 0, clouds: .8, lamps: .06, sun: 1, shine: .3 },
+  dusk: { top: 0x1c2252, low: 0xc4604e, haze: 0xff9048, land: 0x0c0d1a, light: 0xe08a6a, stars: .2, moon: .6, milky: 0, clouds: .4, lamps: .85, sun: .15, shine: .2 },
 };
+const NAMES = { night: 'A starry night', dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk' };
+const COLOURS = ['top', 'low', 'haze', 'land', 'light'];
 
-const AMOUNTS = ['stars', 'moon', 'milky', 'city'];
+// What a moment looks like: { from, to (of TIMES), part (0 to 1 of the way), late (0 to 1: how far into the late
+// evening) }. Sunrise and sunset go with the seasons, about right for the UK.
+export function skyAt(date) {
+  const hour = date.getHours() + date.getMinutes() / 60, day = (date - new Date(date.getFullYear(), 0, 1)) / 864e5;
+  const winter = Math.cos((day + 10) / 365 * 2 * Math.PI), rise = 6.4 + 1.7 * winter, set = 18.6 - 2.7 * winter;
+  const stops = [[rise - 1.2, 'night'], [rise, 'dawn'], [rise + 1.4, 'day'], [set - 1.2, 'day'], [set + .1, 'dusk'], [set + 1.5, 'night']];
+  const late = hour >= 22 ? Math.min(1, (hour - 22) / 1.5) : hour < rise - 1.2 ? 1 : 0;
+  const next = stops.findIndex(([at]) => hour < at);
+  if (next <= 0) return { from: 'night', to: 'night', part: 0, late };
+  const [start, from] = stops[next - 1], [end, to] = stops[next];
+  return { from, to, part: (hour - start) / (end - start), late };
+}
+
+const AMOUNTS = ['stars', 'moon', 'milky', 'clouds', 'lamps', 'sun'];
 const SKY = `
-  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, city, time, flight; uniform vec4 streak; varying vec3 at;
+  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, clouds, lamps, sun, city, time, flight; uniform vec4 streak; varying vec3 at;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -40,10 +57,11 @@ const SKY = `
     vec2 room = cell + vec2(id * 17.3, seed * 3.1);
     float lamp = hash(room + floor(time / (70. + 160. * hash(room + 1.)) + hash(room + 2.)) * .37), busy = .14 + .3 * hash(vec2(id, seed + 9.));
     vec2 pane = smoothstep(vec2(.3) + blur, vec2(.3) - blur, inside) * step(max(blur.x, blur.y), 1.);
-    float lit = step(1. - busy, lamp) * pane.x * pane.y * step(p.y, body - .004) * step(middle, .43) * (.35 + .65 * hash(cell + id));
+    float lit = step(1. - busy * lamps, lamp) * pane.x * pane.y * step(p.y, body - .004) * step(middle, .43) * (.35 + .65 * hash(cell + id));
     vec3 tint = mix(vec3(1., .62, .28), vec3(.75, .86, 1.), step(.86, hash(cell + 11. + id)));
-    vec3 colour = mix(behind, wall, solid) + tint * lit * shine * solid;
-    if (kind > .74) colour += vec3(1., .12, .08) * exp(-pow(length(vec2((x - .5) / many, p.y - mast)) / max(.0018, px.y), 2.)) * (.65 + .35 * sin(time * 1.5 + id * 2.));  // a red light on the mast
+    float glass = pane.x * pane.y * step(p.y, body - .004) * step(middle, .43) * sun;  // by day you see the panes
+    vec3 colour = mix(behind, wall * (.75 + .5 * luck * sun + .25 * (1. - sun)) * (1. - .35 * glass), solid) + tint * lit * shine * solid;
+    if (kind > .74) colour += (1. - .8 * sun) * vec3(1., .12, .08) * exp(-pow(length(vec2((x - .5) / many, p.y - mast)) / max(.0018, px.y), 2.)) * (.65 + .35 * sin(time * 1.5 + id * 2.));  // a red light on the mast
     return colour;
   }
   void main() {
@@ -53,7 +71,9 @@ const SKY = `
     vec3 colour = mix(low, top, pow(high, .55)) + haze * .28 * exp(-max(p.y, 0.) * 22.);
     float band = exp(-pow((p.y - .23 - p.x * .55) / .1, 2.)), dust = cloud(p * 9.);
     colour += milky * band * vec3(.10, .115, .17) * smoothstep(.25, .8, dust);
-    float clear = stars * smoothstep(.0, .12, p.y);
+    float puffs = smoothstep(.45, .85, cloud(vec2(p.x * 5. + time * .002, p.y * 13.)));  // clouds, lit by whatever is low in the sky
+    colour = mix(colour, mix(low, haze, .7) * (.75 + .5 * sun), clouds * puffs * smoothstep(.0, .1, p.y) * .75);
+    float clear = stars * (1. - puffs * clouds) * smoothstep(.0, .12, p.y);
     colour += clear * 1.5 * (starsIn(p, 34., .34, .0016) + starsIn(p + 4., 80., .3, .0009) * .8
             + starsIn(p + 9., 170., .16 + .5 * milky * band, .0005) * .6);
     vec2 toMoon = p - vec2(-.13, .265);
@@ -68,26 +88,29 @@ const SKY = `
       float off = length(here - back * down) / wide;
       colour += vec3(.9, .95, 1.) * 1.3 * exp(-off * off) * pow(1. - down, 1.6) * smoothstep(0., .15, flight) * smoothstep(1., .7, flight);
     }
-    if (city > .5) {
-      colour += haze * .16 * exp(-max(p.y, 0.) * 9.);  // streetlight on the air
-      colour = row(colour, p, px, 27., .055, .165, 2., mix(land, low, .5), vec2(8., 215.), .35);
-      colour = row(colour, p, px, 17., .03, .20, 5., mix(land, low, .24), vec2(11., 175.), .6);
-      colour = row(colour, p, px, 11., -.02, .06, 8., land, vec2(13., 140.), .8);
-    } else {
+    vec3 town = colour;
+    if (city > 0.) {
+      town += haze * .16 * exp(-max(p.y, 0.) * 9.);  // streetlight on the air
+      town = row(town, p, px, 27., .055, .165, 2., mix(land, low, .5), vec2(8., 215.), .35);
+      town = row(town, p, px, 17., .03, .20, 5., mix(land, low, .24), vec2(11., 175.), .6);
+      town = row(town, p, px, 11., -.02, .06, 8., land, vec2(13., 140.), .8);
+    }
+    if (city < 1.) {
       float far = .034 + .011 * sin(p.x * 9. + 1.) + .007 * sin(p.x * 23.), near = .012 + .010 * sin(p.x * 6. + 4.) + .004 * noise(vec2(p.x * 160., 1.));
       float soft = fwidth(p.y);
       colour = mix(colour, mix(land, low, .22), smoothstep(far + soft, far - soft, p.y));
       colour = mix(colour, land, smoothstep(near + soft, near - soft, p.y));
       vec2 house = floor(p * vec2(150., 210.)), inside = fract(p * vec2(150., 210.));  // a few lit houses far away
-      if (p.y < near - .004 && p.y > -.05 && hash(house + 2.) > .982) colour += vec3(1., .55, .2) * .7 * exp(-pow(length(inside - .5) * 4.5, 2.));
+      if (p.y < near - .004 && p.y > -.05 && hash(house + 2.) > 1. - .018 * lamps) colour += vec3(1., .55, .2) * .7 * exp(-pow(length(inside - .5) * 4.5, 2.));
     }
+    colour = mix(colour, town, city);
     gl_FragColor = vec4(colour + vec3(.002, .001, .0005), 1.);  // a trace of the room in the glass
     #include <colorspace_fragment>
     gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 128.;  // no steps in the fades
   }`;
 
-// Returns { group, sky (the conditions now), show(name of one of SKIES), drift(seconds, camera): what moves by itself,
-// at its own pace and never with the music (Spotify's rules) }
+// Returns { group, title (what it is like now), late, choose(time: 'clock' or 'night', view: 'city' or 'hills'),
+// update(dt), and drift(seconds, camera): what moves by itself, at its own pace and never with the music (Spotify's rules) }
 export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const { w, h } = WINDOW, group = new THREE.Group();
   group.position.set(WINDOW.x, WINDOW.y, ROOM.right);
@@ -102,7 +125,8 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
   };
 
   const uniforms = { time: { value: 0 }, flight: { value: 0 }, streak: { value: new THREE.Vector4() } };
-  for (const name of ['top', 'low', 'haze', 'land']) uniforms[name] = { value: new THREE.Color() };
+  for (const name of COLOURS) uniforms[name] = { value: new THREE.Color() };
+  uniforms.city = { value: 1 };
   for (const name of AMOUNTS) uniforms[name] = { value: 0 };
   add(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ uniforms, fragmentShader: SKY,
     vertexShader: 'varying vec3 at; void main() { vec4 place = modelMatrix * vec4(position, 1.); at = place.xyz; gl_Position = projectionMatrix * viewMatrix * place; }' }), 0, 0, .06);
@@ -145,12 +169,29 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
     next = seconds + 20 + Math.random() * 40;
   }
 
-  const outside = { group, sky: null, drift(seconds, camera) { uniforms.time.value = seconds; if (outside.sky.stars) shoot(seconds, camera); }, show(name) {
-    const sky = outside.sky = SKIES[name];
-    for (const colour of ['top', 'low', 'haze', 'land']) uniforms[colour].value.set(sky[colour]);
-    for (const amount of AMOUNTS) uniforms[amount].value = sky[amount];
-    shine.material.color.set(sky.light);
-  } };
-  outside.show('city');
+  // `now` fades towards what it should be, so neither the hours nor a choice make it jump
+  const colours = Object.fromEntries(Object.entries(TIMES).map(([name, time]) => [name, Object.fromEntries(COLOURS.map(each => [each, new THREE.Color(time[each])]))]));
+  const wanted = new THREE.Color(), chosen = { time: 'clock', view: 'city' };
+  let settled = false;
+  const outside = {
+    group, title: '', late: 0,
+    now: () => new Date(),  // (a test can set another time)
+    choose(time, view) { Object.assign(chosen, { time, view }); },
+    update(dt) {
+      const { from, to, part, late } = chosen.time === 'night' ? { from: 'night', to: 'night', part: 0, late: 0 } : skyAt(outside.now());
+      const ease = settled ? 1 - Math.exp(-1.6 * dt) : 1, near = (value, goal) => (Math.abs(goal - value) < .002 ? goal : value + (goal - value) * ease);
+      const goal = name => TIMES[from][name] + (TIMES[to][name] - TIMES[from][name]) * part;
+      settled = true;
+      for (const name of COLOURS) uniforms[name].value.lerp(wanted.lerpColors(colours[from][name], colours[to][name], part), ease);
+      for (const name of AMOUNTS) uniforms[name].value = near(uniforms[name].value, goal(name) * (name === 'lamps' ? 1 - .5 * late : 1));
+      uniforms.city.value = near(uniforms.city.value, chosen.view === 'city' ? 1 : 0);
+      shine.material.color.copy(uniforms.light.value);
+      shine.material.opacity = near(shine.material.opacity, goal('shine'));
+      outside.late = near(outside.late, late);
+      outside.title = `${NAMES[part < .5 ? from : to]} over the ${chosen.view}`;
+    },
+    drift(seconds, camera) { uniforms.time.value = seconds; if (uniforms.stars.value > .5) shoot(seconds, camera); },
+  };
+  outside.update(0);
   return outside;
 }

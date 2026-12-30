@@ -76,3 +76,20 @@ def test_cover_failure_does_not_fail_the_import(tmp_path, capsys):
     sp.tracks.side_effect = OSError("offline")
     assert recent_plays.run_scheduled(get_client=lambda: sp, path=path) == 0
     assert "Cover lookup failed: OSError: offline" in capsys.readouterr().out
+
+
+def test_scheduled_run_learns_release_types_and_survives_a_failure(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "recent.parquet"
+    save_recent(path, ["spotify:track:a"])
+    sp = fake_sp()
+    sp.current_user_recently_played.return_value = {"items": []}
+    monkeypatch.setattr(recent_plays, "learn_release_types", lambda: 7)
+    assert recent_plays.run_scheduled(get_client=lambda: sp, path=path) == 0
+    assert "Looked up the release of 7 tracks." in capsys.readouterr().out
+
+    def fail():
+        raise OSError("offline")
+
+    monkeypatch.setattr(recent_plays, "learn_release_types", fail)
+    assert recent_plays.run_scheduled(get_client=lambda: sp, path=path) == 0
+    assert "Release lookup failed: OSError: offline" in capsys.readouterr().out

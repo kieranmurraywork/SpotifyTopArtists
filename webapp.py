@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi.responses import RedirectResponse
 from nicegui import app, run, ui
 
+import albums
 import export_upload
 import mcp_server
 import results
@@ -48,6 +49,7 @@ MAX_RANGE = 100
 app.add_static_files("/assets", "assets")
 mcp_server.attach(app)  # MCP endpoint at /mcp (this machine only)
 room.attach(app)  # the 3D record room at /room
+app.on_startup(albums.learn_types_in_background)  # which releases are singles; no page waits for it
 ui.add_head_html('<link rel="stylesheet" href="/assets/style.css">', shared=True)
 
 # Full width on phones, half width from the md breakpoint (768 px) up

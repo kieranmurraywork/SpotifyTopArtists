@@ -18,7 +18,7 @@ import room_login
 import room_playlists
 import spotify_lookup
 import SpotifyStreamingHistory
-from albums import albums_only
+from albums import albums_only, top_albums
 
 ASSETS = Path(__file__).parent / "assets"
 THREE_FOLDER = Path(nicegui.__file__).parent / "elements" / "scene" / "dist"  # index.js holds three.js
@@ -41,22 +41,22 @@ def box_records(history, kind, n=None, year="all", look_up=missing_covers.look_u
     """The records in the "albums" or "songs" box for a year (or "all"), most played first: [{"rank", "title", "artist",
     "plays", "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (what to
     play: the album's, or the song's; or None)}]. "plays" are that year's, "first_played" is the
-    first ever. Singles are left out of the albums. Asks Spotify only for what isn't
+    first ever. Singles are left out of the albums, but their plays count towards them (albums.py). Asks Spotify only for what isn't
     saved yet; without Spotify covers stay None."""
     if history.empty:
         return []
     size, column, listed_under = BOXES[kind]
     if kind == "albums":
-        items = albums_only(history, year, n or size, look_up)
+        items, plays = top_albums(history, year, n or size, look_up)
     else:
-        items = dashboard_stats.top_items(history, kind, year, n or size)
+        items, plays = dashboard_stats.top_items(history, kind, year, n or size), history
     uris = [item["uri"] for item in items if item["uri"]]
     covers = spotify_lookup.cached_track_covers(uris)
     missing = [uri for uri in uris if uri not in covers]
     if missing:
         covers.update(look_up("tracks", missing) or {})
     playable = spotify_lookup.cached_album_uris(uris) if kind == "albums" else {uri: uri for uri in uris}
-    first = _first_plays(history, items, column, listed_under)
+    first = _first_plays(plays, items, column, listed_under)
     return [{"rank": rank, "title": item["title"], "artist": item["subtitle"], "plays": item["count"],
              "first_played": first[(item["title"], item["subtitle"])],
              "cover": covers.get(item["uri"]),

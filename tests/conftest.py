@@ -36,3 +36,10 @@ def isolated_lookup_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(spotify_lookup, "LOOKUP_CACHE_FILE", str(tmp_path / "lookup_cache.json"))
     monkeypatch.setattr(spotify_lookup, "_cache", None)
     monkeypatch.setattr(spotify_lookup, "_cache_mtime", None)
+
+
+@pytest.fixture(autouse=True)
+def no_release_lookups(monkeypatch):
+    """The hourly import's last step reads the whole real history and asks Spotify: never in a test."""
+    import recent_plays
+    monkeypatch.setattr(recent_plays, "learn_release_types", lambda: 0)

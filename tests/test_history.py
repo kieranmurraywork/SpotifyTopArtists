@@ -1,3 +1,9 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pandas as pd
+
+import SpotifyStreamingHistory
 from SpotifyStreamingHistory import (
     first_plays,
     firstTimePlayed,
@@ -113,3 +119,24 @@ def test_the_version_played_most_decides_the_cover_not_the_last_one():
     assert pick([single, album]) == {("Freeze", "Kygo"): "album"}  # a tie: the newest
     assert pick([single, ("Freeze", "Kygo", None), ("Freeze", "Kygo", None)]) == {("Freeze", "Kygo"): "single"}
     assert pick([("Local file", "Me", None)]) == {}
+
+
+def test_two_threads_share_one_load(monkeypatch):
+    loads = []
+
+    def slow_parse(files):
+        loads.append(files)
+        time.sleep(0.1)
+        return pd.DataFrame(columns=SpotifyStreamingHistory.STREAM_COLUMNS)
+
+    monkeypatch.setattr(SpotifyStreamingHistory, "_loaded", {"signature": None, "history": None})
+    monkeypatch.setattr(SpotifyStreamingHistory, "history_files", lambda: ["x.json"])
+    monkeypatch.setattr(SpotifyStreamingHistory, "_history_signature", lambda files: "same")
+    monkeypatch.setattr(SpotifyStreamingHistory, "recent_signature", lambda *args: None)
+    monkeypatch.setattr(SpotifyStreamingHistory, "_merge_recent", lambda history: history)
+    monkeypatch.setattr(SpotifyStreamingHistory, "CACHE_FILE", "/nonexistent/x.parquet")
+    monkeypatch.setattr(SpotifyStreamingHistory, "CACHE_INFO_FILE", "/nonexistent/x.json")
+    monkeypatch.setattr(SpotifyStreamingHistory, "_parse_history", slow_parse)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(lambda _: SpotifyStreamingHistory.load_history(), range(2))
+    assert first is second and len(loads) == 1

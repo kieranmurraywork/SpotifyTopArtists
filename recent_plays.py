@@ -132,6 +132,15 @@ def add_recent_covers(sp, path=RECENT_FILE, n=RECENT_COVERS):
     return len(missing)
 
 
+def learn_release_types():
+    """Ask Spotify which of the releases played are singles (albums.learn_types), so a new
+    single's plays can count towards its album. Returns how many tracks were looked up."""
+    import albums
+    import SpotifyStreamingHistory
+
+    return albums.learn_types(SpotifyStreamingHistory.load_history())
+
+
 def saved_login_client(**options):
     """A Spotify client from the saved login (.cache), or None if there is no valid one.
 
@@ -166,6 +175,10 @@ def run_scheduled(get_client=saved_login_client, path=RECENT_FILE):
         log(f"Looked up {add_recent_covers(client, path)} covers.")
     except Exception as error:  # noqa: BLE001
         log(f"Cover lookup failed: {type(error).__name__}: {error}")
+    try:  # until a new single's type is known, its plays just don't count towards its album
+        log(f"Looked up the release of {learn_release_types()} tracks.")
+    except Exception as error:  # noqa: BLE001
+        log(f"Release lookup failed: {type(error).__name__}: {error}")
     return 0
 
 
@@ -179,3 +192,4 @@ if __name__ == "__main__":
     client = create_spotify_client()
     print(f"Added {update_recent_plays(client)} new plays.")
     print(f"Looked up {add_recent_covers(client)} covers.")
+    print(f"Looked up the release of {learn_release_types()} tracks.")

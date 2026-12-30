@@ -32,8 +32,8 @@ def see_more(form_type, year):
 
 def _top_rows(history, year, n):
     """[(heading, form type, items, [image url or None per item])] with up to n items each,
-    using only cached covers/photos. Albums leave out singles, as the record room does: which
-    ones are is asked of Spotify the first time (up to a second or so), then saved."""
+    using only cached covers/photos. Albums leave out singles and count their plays towards
+    the album, as the record room does (albums.py): which ones are is asked of Spotify the first time (up to a second or so), then saved."""
     rows = []
     for kind, heading, form_type in TOP_KINDS:
         items = albums_only(history, year, n) if kind == "albums" else dashboard_stats.top_items(history, kind, year, n)

@@ -2,6 +2,7 @@ import argparse
 import glob
 import json
 import os
+import threading
 from collections import Counter
 from itertools import combinations
 
@@ -133,6 +134,7 @@ def _history_signature(files):
 
 # in-memory copy, reused while the export and the recent plays file are unchanged
 _loaded = {"signature": None, "history": None}
+_loading = threading.Lock()  # so a page and the background work share one load instead of doing it twice
 
 
 def _merge_recent(history):
@@ -269,6 +271,11 @@ def load_history():
     get one spelling here, and renamed songs and albums become one (all after the
     cache, as a recent play can bring a new name).
     """
+    with _loading:
+        return _load_history()
+
+
+def _load_history():
     files = history_files()
     if not files:
         raise FileNotFoundError(

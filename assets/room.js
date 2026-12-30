@@ -15,6 +15,7 @@ const { chatter } = await import(`./room_chatter.js${new URL(import.meta.url).se
 const { buildWindow, WINDOW } = await import(`./room_window.js${new URL(import.meta.url).search}`);
 const { buildSwitches } = await import(`./room_switches.js${new URL(import.meta.url).search}`);
 const { buildGlobe, GLOBE } = await import(`./room_globe.js${new URL(import.meta.url).search}`);
+const { buildCabinet, CABINET } = await import(`./room_cabinet.js${new URL(import.meta.url).search}`);
 const { buildCat, CAT } = await import(`./room_cat.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
@@ -194,6 +195,7 @@ function box(w, h, d, x, y, z, material, parent = scene) {
 let armchair;  // { chair, facing }
 const switches = buildSwitches({ THREE, scene });
 const UNIT = { x: 1.4, wide: 16.4, top: 0 };
+let cabinet, bay = 0;  // the doors under the records, and the one you are at
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
   buildRoom({ THREE, scene, box, drawn, wood, glow });
@@ -203,12 +205,10 @@ function buildBar() {
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;
   counterWood.repeat.set(2, 2);
   box(UNIT.wide, .5, 1, 0, -.25, .5, new THREE.MeshPhongMaterial({ map: counterWood, specular: 0x5a4030, shininess: 45 }), sideboard);
-  const body = box(15.8, -ROOM.floor - .5, .96, 0, (ROOM.floor - .5) / 2, .48,
-                   new THREE.MeshLambertMaterial({ map: wood('#3a1c0f', '#120603'), emissive: 0x1c0b05 }), sideboard);
-  body.castShadow = false;
-  const seam = new THREE.MeshBasicMaterial({ color: 0x0c0402 }), pull = new THREE.MeshBasicMaterial({ color: 0x8a6030 });
-  for (const x of [-3.95, 0, 3.95]) box(.07, 6.6, .01, x, -4, .966, seam, sideboard);
-  for (const x of [-4.5, -.5, .5, 4.5]) box(.14, .7, .02, x, -3.4, .975, pull, sideboard);
+  const skin = new THREE.MeshLambertMaterial({ map: wood('#3a1c0f', '#120603'), emissive: 0x1c0b05 });
+  cabinet = buildCabinet({ THREE, scene, drawn, wood, skin, floor: ROOM.floor });  // the front of it, with the doors
+  sideboard.behind = box(15.8, -ROOM.floor - .5, 1, 0, (ROOM.floor - .5) / 2, 0, skin, sideboard);  // and the rest, back to the wall
+  sideboard.behind.castShadow = false;
   sideboard.position.set(UNIT.x, 0, ROOM.left);
   scene.add(sideboard);
 
@@ -605,6 +605,7 @@ const PLACES = {  // what to say away from the records
   bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
   chair: ['', 'Drag to look around. Click a lamp or candle to switch it, or the records to get up.'],
   get globe() { return ['The whisky globe', `Click it to ${pouring ? 'close' : 'open'} it, or anywhere else to go back`]; },
+  cabinet: ['In the cabinet', 'Click another door, or anywhere else to go back up'],
   get cat() { return ['The cat', cat.awake ? 'Hello. Click anywhere else to go back.' : 'Click it to wake it, or anywhere else to go back']; },
   get window() { return [outside.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
@@ -632,7 +633,7 @@ function describe() {
   jukebox.light(singing ? `Now Playing: ${[player.artist, player.song].filter(Boolean).join(' - ')}` : '');
   if (!current()) return;
   document.body.dataset.spot = spot;
-  $('place').value = spot;  // at the bar, which only the way round goes to, that is "Go to…"
+  $('place').value = $('place').querySelector(`[value=${spot}]`) ? spot : 'bar';  // at the bar, which only the way round goes to, and in the cabinet, which is a secret, that is "Go to…"
   const record = current(), hand = inHand(), playing = onDeck();
   describeJukebox();
   if (PLACES[spot]) message(...PLACES[spot]);
@@ -942,6 +943,11 @@ const spots = {
     const back = Math.max(13.2, 8.8 / (tan * camera.aspect));
     return { ...lookFrom(x + 1.2 + sway.x * .7 * drift, y + 5.6 - sway.y * .4 * drift, z + back, x, y + .5, z), view, near: back + 20, far: back + 80 };
   },
+  cabinet() {
+    const { x, z } = cabinet.group.position, at = x + CABINET.middle(bay), view = 38, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), drift = calm ? 0 : 1;
+    const back = Math.max(7.6 / tan, 5 / (tan * camera.aspect)), down = -3.5 - back * tan * .08;  // clear of the words
+    return { ...lookFrom(at + sway.x * .5 * drift, -2.2 - sway.y * .3 * drift, z + back, at, down, z - 1.5), view, near: back + 16, far: back + 70 };
+  },
   cat() {
     const { x, y, z } = CAT, view = 34, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), drift = calm ? 0 : 1;
     const back = Math.max(8.6, 5.2 / (tan * camera.aspect)), down = y + .75 - back * tan * .08;  // clear of the words
@@ -961,8 +967,8 @@ const spots = {
              view: RECORDS_VIEW, near: distance + 14, far: distance + 60 };
   },
 };
-let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames, the jukebox, the window, the globe or the cat
-const SIDE_TRIPS = ['frames', 'jukebox', 'window', 'globe', 'cat'];
+let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames, the jukebox, the window, the globe, the cat or the cabinet
+const SIDE_TRIPS = ['frames', 'jukebox', 'window', 'globe', 'cat', 'cabinet'];
 // Where you look from the armchair, in radians left/right and up/down of straight ahead, on its way to `to`
 const looking = { across: 0, up: 0, to: { across: 0, up: 0 } };
 function lookAround(across, up) {
@@ -991,6 +997,15 @@ function go(place) {
   if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
   startGlide(Math.min(3.6, 2.4 + .7 * camera.quaternion.angleTo(spots[spot]().turn)), aim);  // longer for a bigger turn
   describe();
+}
+// Open a door of the cabinet and go to it, from anywhere or from another door
+function goToBay(which) {
+  if (spot === 'cabinet' && which !== bay) {
+    const { aim } = spots.cabinet();
+    bay = which;
+    startGlide(1.3, aim);
+    describe();
+  } else { if (spot !== 'cabinet') bay = which; go('cabinet'); }
 }
 function startGlide(seconds, aim = null) {  // from where the view is now
   glide.from = { aim, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov, near: scene.fog.near, far: scene.fog.far };
@@ -1222,6 +1237,10 @@ function resize() {
   stand.rotation.y = wide ? -.2 : 0;  // a little towards the armchair
   shown.turn.setFromEuler(new THREE.Euler(-.1, stand.rotation.y, 0, 'YXZ'));
   sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
+  const front = sideboard.scale.z * .96, rest = (front - CABINET.deep) / sideboard.scale.z;
+  cabinet.group.position.set(UNIT.x, 0, ROOM.left + front);
+  sideboard.behind.scale.z = rest;
+  sideboard.behind.position.z = rest / 2;
   const seen = 2 * tan * HELD_DISTANCE;                             // height in view where a record is held
   heldScale = Math.min(seen * .6, seen * camera.aspect * .9 / 1.43) / SLEEVE;
   heldRise = seen * .1;
@@ -1279,6 +1298,7 @@ function frame(now) {
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   chatter.rain(outside.raining, spot === 'window');
   moveCamera(dt);
+  cabinet.move(dt, spot === 'cabinet' && (glide.done > .3 || cabinet.open(bay) > 0) ? bay : -1, calm);
   globe.move(dt, pouring && spot === 'globe' && glide.done > .45, calm);
   cat.move(dt, camera, calm);
   const { title } = outside;
@@ -1308,20 +1328,22 @@ function frame(now) {
 // ---------- mouse, touch and keyboard ----------
 const ray = new THREE.Raycaster();
 const TOUCHY = ['door', 'records', 'chair', 'bar'];  // where lamps and candles can be switched
-// What is under the pointer: { switch } a lamp, candle or the neon sign, { record, track } (track: a line on its back, or -1), { box } a crate or the
+const DOORED = ['door', 'chair', 'globe', 'cabinet'];  // where the cabinet's doors can be seen and opened
+// What is under the pointer: { bay, leaf } a door of the cabinet or what is behind it, { switch } a lamp, candle or the neon sign, { record, track } (track: a line on its back, or -1), { box } a crate or the
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, ...cat.touch, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, ...cat.touch, sideboard, ...cabinet.seen, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
   if (hit.userData.switch) return { switch: hit.userData.switch };
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
+  if (top === cabinet.group && DOORED.includes(spot)) return cabinet.hit(hit) ?? {};
   if (spot === 'jukebox' && top === jukebox.group) return { playlist: jukebox.hit(hit) };
   if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : top === outside.group ? 'window' : top === globe.group ? 'globe' : top === cat.group ? 'cat' : 'records' };
-  if ([sideboard, jukebox.group, outside.group, globe.group, cat.group].includes(top)) return {};
+  if ([sideboard, cabinet.group, jukebox.group, outside.group, globe.group, cat.group].includes(top)) return {};
   if (top === deck) return { deck: true };
   if (top === calendar.group) return { year: calendar.hit(hit, first.uv), calendar: true };
   if (top.userData.box) return { box: top.userData.box };
@@ -1346,7 +1368,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat'].includes(spot) || pick(e).place === 'cat') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat', 'cabinet'].includes(spot) || pick(e).place === 'cat') || pick(e).bay >= 0 && (pick(e).bay !== bay || spot !== 'cabinet') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1376,9 +1398,10 @@ function listen() {
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (clicked.switch) { switches.toggle(clicked.switch); return; }
+    if (clicked.bay !== undefined && !(spot === 'cabinet' && clicked.leaf && clicked.bay === bay)) { goToBay(clicked.bay); return; }
     if (clicked.place === 'cat') { if (spot === 'cat') cat.wake(); else go('cat'); return; }
     if (spot === 'globe') { if (clicked.place === 'globe') { pouring = !pouring; describe(); } else go(cameFrom); return; }
-    if (['frames', 'window', 'cat'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
+    if (['frames', 'window', 'cat', 'cabinet'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
     if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
     if (clicked.calendar && !hand) { if (clicked.year && clicked.year !== $('year').value) turnTo(clicked.year); }
@@ -1416,6 +1439,8 @@ function listen() {
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
     if (SIDE_TRIPS.includes(spot) && e.key === 'Escape') { go(cameFrom); return; }
+    if (e.key === 'c') { goToBay(spot === 'cabinet' ? (bay + 1) % CABINET.bays : 0); return; }
+    if (spot === 'cabinet' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); goToBay(clamp(bay + (e.key === 'ArrowRight' ? 1 : -1), 0, CABINET.bays - 1)); return; }
     if (spot === 'cat' && !onButton && ['Enter', ' '].includes(e.key)) { e.preventDefault(); cat.wake(); return; }
     if (spot === 'jukebox') {
       const at = Math.round(jukebox.target);

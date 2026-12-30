@@ -355,7 +355,7 @@ function loadCover(record) {
     edge.color.copy(record.color);
     if (!back.map) back.color.copy(record.color);
     record.picture = texture.image;
-    paintLabel(record);  // if its disc is already out
+    paintDisc(record);  // if its disc is already out
     if (record.sharp && picture !== record.cover) texture.dispose();  // the full one got here first
     else show(texture);
   }, undefined, () => show(plainCover(record)));
@@ -367,6 +367,7 @@ function throwAway(record) {
   for (const material of [record.edge, record.front, record.back]) { material.map?.dispose(); material.dispose(); }
   if (!record.disc) return;
   scene.remove(record.disc);
+  if (record.disc.children[0].material !== vinyl) record.disc.children[0].material.dispose();
   for (const material of record.disc.children[1].material) { material.map?.dispose(); material.dispose(); }
 }
 
@@ -457,6 +458,21 @@ const grooves = drawn(1024, 1024, (c, w) => {
 });
 const vinyl = new THREE.MeshStandardMaterial({ map: grooves, roughness: .35, metalness: .3,
                                                emissive: 0xffffff, emissiveMap: grooves, emissiveIntensity: 1.1 });
+// Coloured vinyl: the same grooves on a pale disc, to be tinted
+const paleGrooves = drawn(1024, 1024, (c, w) => {
+  c.fillStyle = '#d2d2d2'; c.fillRect(0, 0, w, w);
+  for (let r = w * .18; r < w * .49; r += 2.5) {
+    c.strokeStyle = Math.random() < .5 ? `rgba(0,0,0,${.05 + Math.random() * .22})` : `rgba(255,255,255,${Math.random() * .3})`;
+    c.beginPath(); c.arc(w / 2, w / 2, r, 0, 7); c.stroke();
+  }
+});
+// The record's disc in the strongest colour of its cover; plain black for a cover with hardly any
+function vinylFor(record) {
+  if (!record.picture || record.light.equals(SOFT_WHITE)) return vinyl;
+  const color = record.light.clone().multiplyScalar(.6);
+  return new THREE.MeshStandardMaterial({ map: paleGrooves, color, roughness: .28, metalness: .2,
+                                          emissive: color, emissiveMap: paleGrooves, emissiveIntensity: .28 });
+}
 const discShape = new THREE.CylinderGeometry(DISC, DISC, .016, 96).rotateX(Math.PI / 2);  // faces +z, like a sleeve
 const labelShape = new THREE.CylinderGeometry(SLEEVE * .16, SLEEVE * .16, .02, 48).rotateX(Math.PI / 2);
 const bigLabelShape = new THREE.CylinderGeometry(SLEEVE * .23, SLEEVE * .23, .02, 48).rotateX(Math.PI / 2);  // a 7" has a big one
@@ -498,9 +514,11 @@ const labelTexture = record => drawn(512, 512, (c, w) => {
   c.beginPath(); c.arc(w / 2, w / 2, w * .45, 0, 7); c.stroke();
 });
 
-function paintLabel(record) {
-  const label = record.disc?.children[1].material[1];
-  if (!label) return;
+function paintDisc(record) {
+  if (!record.disc) return;
+  const [disc, { material: [, label] }] = record.disc.children;
+  if (disc.material !== vinyl) disc.material.dispose();
+  disc.material = vinylFor(record);
   label.map?.dispose();
   label.map = labelTexture(record);
 }
@@ -510,7 +528,7 @@ function giveDisc(record) {
   record.disc = new THREE.Group();
   const label = new THREE.MeshBasicMaterial({ map: labelTexture(record) });
   const side = new THREE.MeshBasicMaterial({ color: record.color });
-  record.disc.add(new THREE.Mesh(discShape, vinyl), new THREE.Mesh(record.single ? bigLabelShape : labelShape, [side, label, label]),
+  record.disc.add(new THREE.Mesh(discShape, vinylFor(record)), new THREE.Mesh(record.single ? bigLabelShape : labelShape, [side, label, label]),
                   new THREE.Mesh(holeShape, holeMaterial));
   record.disc.children[0].castShadow = record.disc.children[0].receiveShadow = true;
   scene.add(record.disc);

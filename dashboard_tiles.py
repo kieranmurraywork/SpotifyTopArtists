@@ -13,6 +13,7 @@ import dashboard_stats
 import missing_covers
 import now_playing
 import spotify_lookup
+from albums import albums_only
 
 GREEN = "#1DB954"
 TOP_KINDS = [("artists", "Artists", "Artists"), ("songs", "Songs", "Songs"),
@@ -31,10 +32,11 @@ def see_more(form_type, year):
 
 def _top_rows(history, year, n):
     """[(heading, form type, items, [image url or None per item])] with up to n items each,
-    using only cached covers/photos."""
+    using only cached covers/photos. Albums leave out singles, as the record room does: which
+    ones are is asked of Spotify the first time (up to a second or so), then saved."""
     rows = []
     for kind, heading, form_type in TOP_KINDS:
-        items = dashboard_stats.top_items(history, kind, year, n)
+        items = albums_only(history, year, n) if kind == "albums" else dashboard_stats.top_items(history, kind, year, n)
         if kind == "artists":
             images = spotify_lookup.cached_artist_images([item["title"] for item in items])
             pictures = [images.get(item["title"]) for item in items]

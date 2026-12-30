@@ -53,6 +53,7 @@
     #controls { gap: 6px; }
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
+  .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -77,6 +78,7 @@
     <button value="door">Door</button>
     <button value="records">Records</button>
     <button value="chair">Armchair</button>
+    <button value="frames" id="to-frames" hidden>Awards</button>
   </div>
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
@@ -88,6 +90,7 @@
     <h1 id="title">Fetching your records…</h1>
     <p id="detail"></p>
   </div>
+  <ul id="awards" class="spoken" aria-label="Your listening, all time"></ul>
   <div id="controls" hidden>
     <button id="previous">← Previous</button>
     <button id="pull">Pull out</button>

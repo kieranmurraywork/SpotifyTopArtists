@@ -7,6 +7,7 @@ const { connect, player, fetchTracks, notice } = await import(`./room_player.js$
 
 const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
+const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -523,6 +524,7 @@ const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
   chair: ['', 'Drag to look around. Click the records to get up.'],
+  frames: ['Your listening, all time', 'Click anywhere else to go back'],
 };
 function describe() {
   if (!current()) return;
@@ -539,7 +541,7 @@ function describe() {
   $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = spot === 'door' ? 'Click the records to walk over to them, or the armchair to sit down.' : spot === 'chair' ? '' : hand ? hand.flipped && hand.tracks?.length
+  $('hint').textContent = spot === 'door' ? `Click the records to walk over to them, or the armchair to sit down.${frames ? ' Your awards are by the bar.' : ''}` : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
     : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
@@ -795,6 +797,12 @@ const spots = {
     return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)),
              view: camera.aspect > 1.1 ? 56 : 74, near: 34, far: 110 };
   },
+  frames() {
+    const { x, y, z, w, h } = FRAMES, view = 40, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2));
+    const back = Math.max(h / .7 / tan, w * 1.06 / (tan * camera.aspect)), drift = calm ? 0 : 1;
+    const down = y - back * tan * .07;  // a little low, so the words at the bottom of the screen don't cover them
+    return { ...lookFrom(x - back, down - sway.y * .3 * drift, z + sway.x * .5 * drift, x, down, z), view, near: back + 14, far: back + 70 };
+  },
   records() {
     const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
     return { ...lookFrom(focus.x + Math.sin(around) * Math.cos(up) * distance, focus.y + Math.sin(up) * distance,
@@ -802,7 +810,7 @@ const spots = {
              view: RECORDS_VIEW, near: distance + 14, far: distance + 60 };
   },
 };
-let spot = 'door';
+let spot = 'door', cameFrom = 'door';  // cameFrom: where you were before the frames
 // Where you look from the armchair, in radians left/right and up/down of straight ahead, on its way to `to`
 const looking = { across: 0, up: 0, to: { across: 0, up: 0 } };
 function lookAround(across, up) {
@@ -814,11 +822,24 @@ const glide = { from: null, done: 1 };  // from: the view you left
 function go(place) {
   if (place === spot) return;
   putBack();
+  if (place === 'frames') cameFrom = spot;
   glide.from = { position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
                  near: scene.fog.near, far: scene.fog.far };
   glide.done = calm ? 1 : 0;
   spot = place;
   if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
+  describe();
+}
+
+// ---------- your awards ----------
+let frames = null;  // on the wall by the bar once their numbers arrive; without them the room is the same
+async function hangFrames() {
+  const response = await fetch('/room/achievements.json');
+  const found = response.ok ? await response.json() : null;
+  if (!found) return;
+  frames = buildFrames({ THREE, scene, drawn, write }, found);
+  $('awards').replaceChildren(...frames.words.map(words => Object.assign(document.createElement('li'), { textContent: words })));
+  $('to-frames').hidden = false;
   describe();
 }
 
@@ -920,13 +941,13 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, dial, sideboard, ...(spot === 'door' ? [armchair.chair] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, dial, sideboard, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
-  if (spot !== 'records') return { any: true, chair: ray.intersectObject(armchair.chair, true)[0]?.object === first.object };
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
+  if (spot !== 'records') return { place: top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : 'records' };
   if (top === sideboard) return {};
   if (top === deck) return { deck: true };
   if (top === dial) return { dial: first.point.x < dial.position.x ? -1 : 1 };
@@ -952,7 +973,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'door' ? (pick(e).any ? 'pointer' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot !== 'records' ? (pick(e).place && spot !== 'frames' ? 'pointer' : spot === 'chair' ? '' : 'default') : inHand()?.flipped && pick(e).track >= 0 ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -977,7 +998,8 @@ function listen() {
     if (moved) { if (flicking()) goTo(Math.round(active.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
-    if (spot !== 'records') { if (clicked.any) go(clicked.chair ? 'chair' : 'records'); return; }
+    if (spot === 'frames') { if (clicked.place !== 'frames') go(cameFrom); return; }
+    if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
     if (clicked.dial) turnBy(clicked.dial);
     else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
@@ -1009,6 +1031,8 @@ function listen() {
     const onButton = e.target.closest?.('button, a');
     const place = { 1: 'door', 2: 'records', 3: 'chair' }[e.key];
     if (place) { go(place); return; }
+    if (e.key === '4' && frames) { go('frames'); return; }
+    if (spot === 'frames' && e.key === 'Escape') { go(cameFrom); return; }
     if (spot === 'chair') {
       const turn = { ArrowLeft: [.22, 0], ArrowRight: [-.22, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key];
       if (turn) { e.preventDefault(); lookAround(...turn); return; }
@@ -1018,7 +1042,7 @@ function listen() {
       if (/^(Arrow|Home|End)/.test(e.key) || (!onButton && ['Enter', ' '].includes(e.key))) { e.preventDefault(); go('records'); }
       return;
     }
-    if (spot === 'chair' && !['p', 't'].includes(e.key)) return;
+    if (spot !== 'records' && !['p', 't'].includes(e.key)) return;
     if (['ArrowRight', 'ArrowDown'].includes(e.key)) step(1);
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
     else if (e.key === 'Home') goTo(0);
@@ -1065,6 +1089,7 @@ try {
   if (lists.albums.length) {
     $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
     listen();
+    hangFrames().catch(console.warn);
     $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');

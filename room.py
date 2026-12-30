@@ -86,6 +86,38 @@ def tracklist(album_uri, get_client=missing_covers.quick_client):
         return []
 
 
+def achievements(history, look_up=missing_covers.look_up):
+    """What hangs in the frames by the bar, all time and counted by the dashboard's own functions:
+    {"top": [{"kind" ("artist", "album", "song"), "title", "by" (None for the artist), "plays",
+    "picture" (url or None)}], "facts": [{"label", "value", "detail"}]}, or None with no streams.
+    Asks Spotify only for pictures that aren't saved yet; without Spotify those stay None."""
+    if history.empty:
+        return None
+    top = []
+    for kind, saved, group in (("artists", spotify_lookup.cached_artist_images, "artists"),
+                               ("albums", spotify_lookup.cached_track_covers, "tracks"),
+                               ("songs", spotify_lookup.cached_track_covers, "tracks")):
+        item = dashboard_stats.top_items(history, kind, "all", 1)[0]
+        key = item["title"] if kind == "artists" else item["uri"]
+        pictures = {}
+        if key:
+            pictures = saved([key]) or look_up(group, [key]) or {}
+        top.append({"kind": kind[:-1], "title": item["title"], "by": item["subtitle"], "plays": item["count"],
+                    "picture": pictures.get(key)})
+    found = dashboard_stats.records(history, "all")
+    (busiest, streams), (start, end, length) = found["busiest_day"], found["streak"]
+
+    def date_text(day):
+        return f"{day:%a} {day.day} {day:%b %Y}"
+
+    return {"top": top, "facts": [
+        {"label": "Hours listened", "value": f"{dashboard_stats.headline(history, 'all')['hours']:,}",
+         "detail": f"since {date_text(pd.Timestamp(history['ts'].min()).tz_convert(dashboard_stats.UK_TZ))}"},
+        {"label": "Busiest day", "value": f"{streams:,} streams", "detail": date_text(busiest)},
+        {"label": "Longest streak", "value": f"{length:,} day{'s' if length != 1 else ''}",
+         "detail": f"{date_text(start)} to {date_text(end)}" if length > 1 else date_text(start)}]}
+
+
 def attach(app):
     """Add /room and what it loads to the web app."""
     app.add_static_files("/room-lib", THREE_FOLDER)
@@ -105,6 +137,10 @@ def attach(app):
         if found is None:
             raise HTTPException(404, "No streams that year.")
         return found
+
+    @app.get("/room/achievements.json")
+    def room_achievements():  # its own request, so the room never waits for it
+        return achievements(SpotifyStreamingHistory.load_history()) if SpotifyStreamingHistory.has_history() else None
 
     @app.get("/room/tracks.json")
     def room_tracks(album: str):

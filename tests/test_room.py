@@ -104,3 +104,34 @@ def test_tracklist_is_empty_without_spotify_or_with_a_bad_address():
     client.reset_mock()
     assert room.tracklist("https://evil.example/x", lambda: client) == []
     client.album_tracks.assert_not_called()
+
+
+def test_achievements_match_the_dashboard(fake_history):
+    found = room.achievements(fake_history, look_up=no_spotify)
+    for shown, kind in zip(found["top"], ("artists", "albums", "songs"), strict=True):
+        top = dashboard_stats.top_items(fake_history, kind, "all", 5)[0]
+        assert (shown["kind"], shown["title"], shown["by"], shown["plays"]) == (kind[:-1], top["title"], top["subtitle"], top["count"])
+        assert shown["picture"] is None
+    hours = dashboard_stats.headline(fake_history, "all")["hours"]
+    assert found["facts"] == [
+        {"label": "Hours listened", "value": f"{hours:,}", "detail": "since Mon 1 May 2023"},
+        {"label": "Busiest day", "value": "1 streams", "detail": "Mon 1 May 2023"},
+        {"label": "Longest streak", "value": "1 day", "detail": "Mon 1 May 2023"}]
+
+
+def test_achievements_ask_spotify_only_for_unsaved_pictures(fake_history, monkeypatch):
+    saved = {"spotify:track:a2": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
+    monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})
+    asked = []
+
+    def look_up(kind, keys):
+        asked.append((kind, keys))
+        return {"Artist 1": "face.jpg"}
+
+    found = room.achievements(fake_history, look_up=look_up)
+    assert asked == [("artists", ["Artist 1"])]
+    assert [item["picture"] for item in found["top"]] == ["face.jpg", "x.jpg", "x.jpg"]
+
+
+def test_no_achievements_without_streams(fake_history):
+    assert room.achievements(fake_history.iloc[:0]) is None

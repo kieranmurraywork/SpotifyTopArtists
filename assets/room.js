@@ -551,10 +551,14 @@ function buildTurntable() {
     parent.add(mesh);
     return mesh;
   };
+  const felt = drawn(512, 512, (c, w) => {  // white, but no brighter: the lamp is right above it
+    c.fillStyle = '#c3beb6'; c.fillRect(0, 0, w, w);
+    for (let i = 0; i < 26000; i++) { c.fillStyle = i % 2 ? 'rgba(255,252,245,.16)' : 'rgba(70,60,50,.13)'; c.fillRect(Math.random() * w, Math.random() * w, 1 + Math.random() * 3, 1); }
+  });
   box(4.5, .4, 3.6, 0, .28, 0, shell, deck);
   for (const x of [-1.9, 1.9]) for (const z of [-1.45, 1.45]) round(.18, .1, x, .05, z, black);
   round(1.58, .1, PLATTER.x, .53, PLATTER.z, metal);
-  round(1.54, .02, PLATTER.x, .6, PLATTER.z, black);
+  round(1.54, .02, PLATTER.x, .6, PLATTER.z, new THREE.MeshStandardMaterial({ map: felt, roughness: 1 }));  // the slipmat
   round(.035, .14, PLATTER.x, .67, PLATTER.z, metal);
   round(.3, .1, ARM_PIVOT.x, .53, ARM_PIVOT.z, metal);
   round(.1, .32, ARM_PIVOT.x, .68, ARM_PIVOT.z, black);

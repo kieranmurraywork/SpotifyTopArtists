@@ -600,7 +600,7 @@ const PLACES = {  // what to say away from the records
   bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
   chair: ['', 'Drag to look around. Click a lamp or candle to switch it, or the records to get up.'],
   get globe() { return ['The whisky globe', `Click it to ${pouring ? 'close' : 'open'} it, or anywhere else to go back`]; },
-  cat: ['The cat', 'Asleep on the bar. Click anywhere else to go back.'],
+  get cat() { return ['The cat', cat.awake ? 'Hello. Click anywhere else to go back.' : 'Click it to wake it, or anywhere else to go back']; },
   get window() { return [outside.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
 };
@@ -1275,6 +1275,7 @@ function frame(now) {
   chatter.rain(outside.raining, spot === 'window');
   moveCamera(dt);
   globe.move(dt, pouring && spot === 'globe' && glide.done > .45, calm);
+  cat.move(dt, camera, calm);
   const { title } = outside;
   outside.update(dt);
   if (spot === 'window' && title !== outside.title) describe();
@@ -1304,7 +1305,7 @@ const TOUCHY = ['door', 'records', 'chair', 'bar'];  // where lamps and candles 
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, cat.touch, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, ...cat.touch, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
@@ -1338,7 +1339,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat'].includes(spot) || spot !== 'cat' && pick(e).place === 'cat') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat'].includes(spot) || pick(e).place === 'cat') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1368,7 +1369,7 @@ function listen() {
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (clicked.switch) { switches.toggle(clicked.switch); return; }
-    if (clicked.place === 'cat') { go('cat'); return; }
+    if (clicked.place === 'cat') { if (spot === 'cat') cat.wake(); else go('cat'); return; }
     if (spot === 'globe') { if (clicked.place === 'globe') { pouring = !pouring; describe(); } else go(cameFrom); return; }
     if (['frames', 'window', 'cat'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
     if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
@@ -1408,6 +1409,7 @@ function listen() {
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
     if (SIDE_TRIPS.includes(spot) && e.key === 'Escape') { go(cameFrom); return; }
+    if (spot === 'cat' && !onButton && ['Enter', ' '].includes(e.key)) { e.preventDefault(); cat.wake(); return; }
     if (spot === 'jukebox') {
       const at = Math.round(jukebox.target);
       const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: Infinity }[e.key];
@@ -1495,6 +1497,7 @@ calendar = buildCalendar({ THREE, scene, drawn });
 lightIncense();
 globe = buildGlobe({ THREE, scene, drawn, glow, wood, ROOM });
 cat = buildCat({ THREE, scene, drawn });
+cat.changed = () => describe();
 outside = buildWindow({ THREE, scene, drawn, ROOM });
 shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
 jukebox = Object.assign(buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on

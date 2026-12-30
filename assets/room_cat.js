@@ -2,6 +2,8 @@
 // melt into each other, and its fur is drawn by the graphics card as many thin layers with holes between the hairs.
 // Its own directions: x to its right hip, y up, z towards the room. The counter is at y 0; it is about 3.6 wide.
 export const CAT = { x: 27, y: 3, z: 20.6 };  // where it lies on the counter
+const AWAKE = 11;  // seconds from being woken to being asleep again
+const SLEEPY = .82;  // how far its eyes open
 const LAYERS = 22, FAR = 36, FAR_LAYERS = [.55, .37, .18, 0];  // from FAR on single hairs can't be seen: a few layers do
 
 // ---------- shapes: how far a point is from a blob (below 0 inside) ----------
@@ -65,12 +67,19 @@ const VERTEX = `
 attribute vec4 lie;     // which way the hairs lie, and how long they are
 attribute float layer;  // 0 at the skin, 1 at the tips
 attribute float open;   // 0 deep in a fold, 1 in the open
+uniform float breath, flick; uniform vec2 ears;  // the flank out, the tip of the tail aside, each ear back
 varying vec3 vRest, vNormal2; varying float vLayer, vOpen, vHigh;
 #include <common>
 #include <fog_pars_vertex>
 void main() {
   vRest = position; vLayer = layer; vOpen = open;
   vec3 out_ = position + lie.w * (normal * layer * .62 + lie.xyz * layer * layer * .95);
+  out_ += normal * breath * smoothstep(.25, 1., position.y) * exp(-position.x * position.x * .8);
+  float tip = smoothstep(.95, -.25, position.x) * flick;
+  out_ += vec3(0., abs(tip) * .1, tip * .22);
+  float back = (position.x < 0. ? ears.x : ears.y) * smoothstep(.36, .5, position.y);
+  vec2 from = out_.yz - vec2(.36, -.03);
+  out_.yz += vec2(from.x * (cos(back) - 1.) + from.y * sin(back), -from.x * sin(back) + from.y * (cos(back) - 1.));
   vNormal2 = normalize(mat3(modelMatrix) * normalize(normal + lie.xyz * layer * .5));
   vec4 world = modelMatrix * vec4(out_, 1.);
   vHigh = world.y;
@@ -112,7 +121,8 @@ void main() {
   #include <fog_fragment>
 }`;
 
-// Returns { group, head, touch (to aim a ray at: its fur is far too fine for that) }
+// Returns { group, touch (shapes to aim a ray at: its fur is far too fine for that), wake(), awake, changed() (set by
+// the room), move(dt, camera, calm) }
 export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn = -Math.PI / 2 }) {
   const group = new THREE.Group();
   group.position.set(x, y, z);
@@ -138,13 +148,13 @@ export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn =
     shape.setIndex(index);
     const material = new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { PATCHES: patches.length }, fog: true,
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), plain: { value: WHITE }, ground: { value: y },
+      uniforms: { breath: { value: 0 }, flick: { value: 0 }, ears: { value: new THREE.Vector2() }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), plain: { value: WHITE }, ground: { value: y },
                   patches: { value: patches.map(([px, py, pz, r]) => new THREE.Vector4(px, py, pz, r)) }, tints: { value: patches.map(each => each[4]) } },
     });
     const mesh = new THREE.Mesh(shape, material);
     mesh.onBeforeRender = (renderer, scene_, camera) => { shape.instanceCount = FAR_LAYERS.length + (camera.position.distanceTo(group.position) > FAR ? 0 : LAYERS); };
     parent.add(mesh);
-    return mesh;
+    return material.uniforms;
   }
 
   // ---------- body: curled round, the hip to the right, the shoulder to the left ----------
@@ -158,18 +168,25 @@ export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn =
   const chin = blob(-.78, .5, .85, .46, .42, .46), all = (px, py, pz) => Math.min(body(px, py, pz), paws(px, py, pz), tail(px, py, pz), chin(px, py, pz));
   const whole = skin(flatBelow(melt(.12, body, paws)), [-1.75, -.1, -1.4], [1.85, 1.8, 1.4], .05);
   const round = (px, py, pz) => [-(pz - .35), -.35, px];  // from the shoulder over the back to the tail
-  fur(whole, group, round, (px, py, pz) => paws(px, py, pz) < .06 && body(px, py, pz) > .05 ? .06 : .17, [
+  const flank = fur(whole, group, round, (px, py, pz) => paws(px, py, pz) < .06 && body(px, py, pz) > .05 ? .06 : .17, [
     [.85, 1.2, -.6, .68, BLACK], [-.45, 1.3, -.45, .5, GINGER], [1.35, .8, .35, .48, GINGER], [-1.3, .8, -.35, .42, BLACK], [.3, .75, .4, .2, GINGER]], all);
 
   // ---------- tail: round the front, its tip by the chin ----------
   const line = path.getPoints(40);
   const along = (px, py, pz) => { let best = 0, near = Infinity; line.forEach((p, i) => { const d = (p.x - px) ** 2 + (p.y - py) ** 2 + (p.z - pz) ** 2; if (d < near) { near = d; best = i; } }); const a = line[Math.max(0, best - 1)], b = line[Math.min(40, best + 1)]; return [b.x - a.x, b.y - a.y, b.z - a.z]; };
-  fur(skin(tail, [-.65, -.1, -.85], [2.05, .65, 1.75], .045), group, along, () => .17, [[1.55, .2, 0, 1.08, BLACK], [.85, .2, 1.35, .34, GINGER], [-.1, .2, 1.4, .6, BLACK]], all);
+  const brush = fur(skin(tail, [-.65, -.1, -.85], [2.05, .65, 1.75], .045), group, along, () => .17, [[1.55, .2, 0, 1.08, BLACK], [.85, .2, 1.35, .34, GINGER], [-.1, .2, 1.4, .6, BLACK]], all);
 
   // ---------- head: its chin on its paws ----------
   const head = new THREE.Group();
-  head.position.set(-.78, .56, .82);
+  const DOWN = new THREE.Vector3(-.78, .56, .82), UP = new THREE.Vector3(-.84, 1.36, .74);  // asleep, and looking up
   head.rotation.set(.2, .16, .12);
+  const asleep = head.quaternion.clone(), gaze = new THREE.Object3D();
+  gaze.position.copy(UP);
+  group.add(gaze);
+  // its neck: inside the rest while it sleeps, and between the shoulders and the head when that comes up
+  const neck = new THREE.Group(), nape = new THREE.Vector3(-.86, .62, .06), scruff = blob(0, 0, 0, .38, .38, .56);
+  group.add(neck);
+  fur(skin(scruff, [-.5, -.5, -.7], [.5, .5, .7], .05), neck, () => [0, 0, -1], () => .15, [[.42, .1, -.1, .34, BLACK], [-.4, .25, .2, .3, GINGER]], scruff);
   group.add(head);
   const face = melt(.14, blob(0, .04, -.02, .5, .42, .46), blob(-.21, -.1, .17, .26, .22, .24), blob(.21, -.1, .17, .26, .22, .24),
                     blob(0, -.04, .34, .13, .15, .2));
@@ -178,16 +195,51 @@ export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn =
     const v = (py - .28) / .42, u = (px - side * (.3 + v * .06)) / (.225 * Math.max(.02, 1 - v) ** .75 + .01), w = pz + .04 + v * .05 - .1 * u * u;
     return Math.max(Math.abs(u) * .2 - .2, Math.abs(w) - .035, -v * .4, (v - 1) * .4);
   };
-  fur(skin(melt(.09, muzzle, ear(-1), ear(1)), [-.75, -.55, -.65], [.75, .85, .7], .03), head,
+  const scalp = fur(skin(melt(.09, muzzle, ear(-1), ear(1)), [-.75, -.55, -.65], [.75, .85, .7], .03), head,
       (px, py, pz) => [px, py + .08, pz - .62], (px, py, pz) => py > .42 ? .035 : pz > .3 ? .035 : .05 + Math.min(.08, Math.max(0, .3 - pz) * .16),
       [[-.42, .4, .03, .47, GINGER], [.42, .4, 0, .47, BLACK], [-.36, .72, 0, .25, GINGER]], muzzle);
 
   // ---------- its face ----------
   const dark = new THREE.MeshBasicMaterial({ color: 0x1a0f0b }), pink = new THREE.MeshBasicMaterial({ color: 0x8e4a3c }), inner = new THREE.MeshBasicMaterial({ color: 0x7a4034 });
-  const thread = (points, thick, material) => head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), 16, thick, 6), material));
+  const thread = (points, thick, material) => { const line_ = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), 16, thick, 6), material); head.add(line_); return line_; };
   const onFace = (px, py, out = .02) => { let pz = .8; while (pz > 0 && muzzle(px, py, pz) > out) pz -= .004; return [px, py, pz]; };
+  // An open eye lies on the face as a sheet of points. Shut, they are all on one line; its picture doesn't squash with
+  // them, so the lids seem to slide over it
+  const iris = drawn(256, 256, (c, w) => {
+    const g = c.createRadialGradient(w / 2, w / 2, w * .1, w / 2, w / 2, w * .5);
+    g.addColorStop(0, '#c8b04a'); g.addColorStop(.55, '#9a9a3c'); g.addColorStop(.85, '#5c6526'); g.addColorStop(1, '#20200e');
+    c.fillStyle = g; c.fillRect(0, 0, w, w);
+    c.fillStyle = '#070504'; c.beginPath(); c.ellipse(w / 2, w / 2, w * .19, w * .33, 0, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,225,180,.9)'; c.beginPath(); c.arc(w * .4, w * .33, w * .05, 0, 7); c.fill();
+  });
+  const lid = u => .03 + (u < 0 ? -.03 * (1 + u) - .022 * -u : -.03 * (1 - u) + .05 * u);  // the line it shuts along, u from the nose (-1) out (1)
+  function buildEye(side) {
+    const parts = [[1.16, .034, dark], [1, .042, new THREE.MeshBasicMaterial({ map: iris })]].map(([size, out, material]) => {
+      const shape = new THREE.PlaneGeometry(2, 2, 24, 8), { position, uv } = shape.attributes, shutAt = [], openAt = [], high = [];
+      for (let i = 0; i < position.count; i++) {
+        const u = position.getX(i), v = position.getY(i), px = .2 + u * .1 * size, half = (v > 0 ? .083 : .072) * size * Math.max(0, 1 - u * u) ** .55, level = .05 + .016 * u;
+        shutAt.push(...onFace(side * px, .03 + lid(u), out - .012));
+        openAt.push(...onFace(side * px, level + v * half, out));
+        high.push([.03 + lid(u), level + v * half]);
+      }
+      if (side < 0) shape.index.array.reverse();
+      const mesh = new THREE.Mesh(shape, material);
+      head.add(mesh);
+      return { mesh, set(open) {
+        mesh.visible = open > .04;
+        for (let i = 0; i < position.count; i++) {
+          for (let k = 0; k < 3; k++) position.array[i * 3 + k] = shutAt[i * 3 + k] + (openAt[i * 3 + k] - shutAt[i * 3 + k]) * open;
+          uv.setXY(i, .5 + (position.array[i * 3] * side - .2) / .21, .5 + (high[i][0] + (high[i][1] - high[i][0]) * open - .055) / .21);
+        }
+        position.needsUpdate = uv.needsUpdate = true;
+      } };
+    });
+    return open => parts.forEach(part => part.set(open));
+  }
+  const shut = [], eyes = [], linings = [];
   for (const side of [-1, 1]) {
-    thread([[.105, -.022], [.15, -.03], [.2, -.018], [.25, .012], [.29, .05]].map(([px, py]) => onFace(side * px, py + .03, .03)), .012, dark);  // shut eyes
+    shut.push(thread([[.105, -.022], [.15, -.03], [.2, -.018], [.25, .012], [.29, .05]].map(([px, py]) => onFace(side * px, py + .03, .03)), .012, dark));
+    eyes.push(buildEye(side));
     thread([[0, -.125], [.015, -.165], [.06, -.19], [.105, -.18]].map(([px, py]) => onFace(side * px, py, .022)), .006, dark);
     for (const [py, up, out] of [[-.13, .05, .58], [-.16, -.02, .6], [-.185, -.1, .54]]) {
       const [a, b, c] = onFace(side * .12, py, .01);
@@ -195,9 +247,13 @@ export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn =
     }
     const leaf = new THREE.Shape([[-.13, 0], [.13, 0], [.03, .27], [0, .3], [-.03, .27]].map(p => new THREE.Vector2(...p)));
     const lining = new THREE.Mesh(new THREE.ShapeGeometry(leaf), inner);
-    lining.position.set(side * .318, .36, .028);
+    lining.position.set(side * .018, 0, .058);
     lining.rotation.set(-.12, 0, side * -.05);
-    head.add(lining);
+    const root = new THREE.Group();  // so it goes back with its ear
+    root.position.set(side * .3, .36, -.03);
+    root.add(lining);
+    head.add(root);
+    linings.push(root);
   }
   const nose = new THREE.Mesh(new THREE.SphereGeometry(.05, 16, 10), pink);
   nose.scale.set(1, .68, .6);
@@ -213,10 +269,57 @@ export function buildCat({ THREE, scene, drawn, place: { x, y, z } = CAT, turn =
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: under, transparent: true, depthWrite: false }));
   shadow.position.set(.05, .012, .05);
   group.add(shadow);
-  const touch = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), dark);
-  touch.scale.set(1.8, 1.3, 1.35);
-  touch.position.set(.05, .3, .05);
-  touch.visible = false;  // (a ray still finds it)
-  group.add(touch);
-  return { group, head, touch };
+  const touch = [[group, .05, .3, .05, 1.8, 1.3, 1.35], [head, 0, .08, 0, .6, .62, .55]].map(([parent, px, py, pz, a, b, c]) => {
+    const shape = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), dark);
+    shape.position.set(px, py, pz);
+    shape.scale.set(a, b, c);
+    shape.visible = false;  // (a ray still finds it)
+    parent.add(shape);
+    return shape;
+  });
+
+  // ---------- alive ----------
+  const ease = (from, to, t) => { const k = Math.min(1, Math.max(0, (t - from) / (to - from))); return k * k * k * (k * (6 * k - 15) + 10); };
+  const twitch = (t, long) => (t > 0 && t < long ? Math.sin(t / long * Math.PI * 2) * Math.sin(t / long * Math.PI) : 0);
+  const point = new THREE.Vector3(), soon = () => 20 + Math.random() * 40;  // seconds to the next flick
+  let time = 0, up = Infinity, next = soon(), flicking = null, open = -1;  // up: seconds since it was woken
+  function pose(lift, opened, breath) {
+    head.position.lerpVectors(DOWN, UP, lift);
+    head.position.y += breath * .3;
+    head.quaternion.slerpQuaternions(asleep, gaze.quaternion, lift);
+    neck.position.lerpVectors(nape, head.position, .5);
+    neck.lookAt(group.localToWorld(point.copy(head.position)));
+    neck.scale.setScalar(.75 + .25 * lift);
+    if (opened === open) return;
+    open = opened;
+    for (const set of eyes) set(open);
+    for (const line_ of shut) line_.visible = open <= .04;
+  }
+  const cat = {
+    group, touch, changed() {},
+    get awake() { return up < AWAKE; },
+    wake() { if (!cat.awake) { up = 0; cat.changed(); } },  // (clicking it again while it is awake changes nothing)
+    move(dt, camera, calm) {
+      const was = cat.awake;
+      time += dt; up += dt;
+      if (was && !cat.awake) cat.changed();
+      if (cat.awake) gaze.lookAt(camera.position);
+      if (calm) { pose(cat.awake ? 1 : 0, cat.awake ? SLEEPY : 0, 0); return; }
+      const round_ = time % 3.8, breath = .05 * ease(0, 1.5, round_) * (1 - ease(1.6, 3.3, round_));
+      flank.breath.value = breath;
+      const lift = ease(0, 1.9, up) * (1 - ease(8.6, AWAKE, up));
+      const slow = 1 - ease(4, 4.8, up) * (1 - ease(5.1, 6, up));  // a slow blink: how a cat says it trusts you
+      pose(lift, Math.round(SLEEPY * ease(.7, 1.7, up) * slow * (1 - ease(7.6, 9.2, up)) * 100) / 100, breath);
+      if (!cat.awake) next -= dt;
+      if (next < 0) { flicking = { at: time, ear: Math.random() < .6 ? Math.random() < .5 ? 'x' : 'y' : null }; next = soon(); }
+      if (!flicking) return;
+      const since = time - flicking.at;
+      if (flicking.ear) scalp.ears.value[flicking.ear] = .55 * Math.abs(twitch(since, .5));
+      else brush.flick.value = twitch(since, 1.6);
+      linings.forEach((root, i) => { root.rotation.x = -scalp.ears.value[i ? 'y' : 'x']; });
+      if (since > 1.6) flicking = null;
+    },
+  };
+  pose(0, 0, 0);
+  return cat;
 }

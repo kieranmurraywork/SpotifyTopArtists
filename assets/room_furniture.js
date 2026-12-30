@@ -102,6 +102,7 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm
     }) }));
   sign.rotation.y = -quarter;
   sign.position.set(wall - .4, 13.4, middle);
+  sign.material.userData.own = true;
   scene.add(sign);
   let sputter = [];
   switches.add('neon', [1, 3.4, 16], [wall - .6, 13.4, middle], (on, atOnce) => {
@@ -133,7 +134,7 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm
 
   // ---------- small lamps, and the tables under them ----------
   const lampGlow = plain({ map: fading('#c4702c', '#ffc070', '#d9853a') });
-  const lamps = [], lamp = (x, y, z) => { lamps.push([x, y, z]); halos.push(glow(x, y + 1.5, z, 4.2, .4, true)); };
+  const lamps = [], lamp = (x, y, z) => { lamps.push([x, y, z]); halos.push(glow(x, y + 1.5, z, 4.2, .4, true)); halos.at(-1).material.userData.own = true; };
   const halos = [], tops = [];  // for each lamp: its glow, and what sets the light on its table
   const tableTop = drawn(256, 256, (c, w) => {
     c.fillStyle = '#2c130a'; c.fillRect(0, 0, w, w);
@@ -142,6 +143,7 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm
     c.fillStyle = g; c.fillRect(0, 0, w, w);
   });
   const lit = plain({ map: tableTop });
+  for (const each of [lampGlow, lit]) each.userData.own = true;
   const small = repeat(tube(2.3, 2.2, .3, 40), [trim, lit, dark], tables.map(([x, z]) => [x, floor + 6, z]), tables.map(() => 0xffffff));
   tables.forEach((_, i) => tops.push(on => paint(small, i, on ? 1 : UNLIT_TOP)));
   repeat(tube(.2, .2, 5.8, 12), darkBrass, tables.map(([x, z]) => [x, floor + 3, z]));

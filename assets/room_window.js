@@ -195,7 +195,7 @@ const SKY = `
     gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 128.;  // no steps in the fades
   }`;
 
-// Returns { group, title (what it is like now), late, choose({ time: 'clock' or 'night', view: 'city' or 'hills', weather: 'clear', 'rain' or 'snow' }),
+// Returns { group, frame (its materials), title (what it is like now), late, choose({ time: 'clock' or 'night', view: 'city' or 'hills', weather: 'clear', 'rain' or 'snow' }),
 // update(dt), and drift(seconds, camera): what moves by itself, at its own pace and never with the music (Spotify's rules) }
 export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const { w, h } = WINDOW, group = new THREE.Group();
@@ -262,7 +262,7 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const wanted = new THREE.Color(), chosen = { time: 'clock', view: 'city', weather: 'clear' }, grey = new THREE.Color();
   let settled = false;
   const outside = {
-    group, title: '', late: 0,
+    group, title: '', late: 0, frame: wood,
     now: () => new Date(),  // (a test can set another time)
     get raining() { return chosen.weather === 'rain'; },
     choose(what) { Object.assign(chosen, what); },

@@ -201,11 +201,13 @@ export function buildArmchair({ THREE, scene, box, drawn, glow, switches }) {
     g.addColorStop(0, '#c4702c'); g.addColorStop(.55, '#ffc878'); g.addColorStop(1, '#d9853a');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   }) });
+  lit.userData.own = true;
   round(1.9, 1.9, .25, 5, dark); round(.2, .2, 4.8, 2.5, dark); round(1.2, 1.4, .25, .15, dark);
   round(.5, .7, .3, 5.3, dark); round(.12, .12, 2, 6.3, dark); round(1, 1.6, 1.9, 8, lit);
   table.position.set(-13.4, ROOM.floor, 19);
   scene.add(table);
   const halo = glow(-13.4, .6, 19, 8, .4, true);
+  halo.material.userData.own = true;
   const light = new THREE.PointLight(0xff9a4c, 70, 24, 1.5);
   light.position.set(-12.2, 2.8, 17.6);
   scene.add(light);

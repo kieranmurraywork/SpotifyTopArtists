@@ -9,7 +9,7 @@ const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
-const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
+const { buildHouseLights, buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./room_lights.js${new URL(import.meta.url).search}`);
 const { buildCalendar } = await import(`./room_calendar.js${new URL(import.meta.url).search}`);
 const { chatter } = await import(`./room_chatter.js${new URL(import.meta.url).search}`);
 const { buildWindow, WINDOW } = await import(`./room_window.js${new URL(import.meta.url).search}`);
@@ -197,6 +197,7 @@ function box(w, h, d, x, y, z, material, parent = scene) {
 
 let armchair;  // { chair, facing }
 const switches = buildSwitches({ THREE, scene });
+const house = buildHouseLights();
 const UNIT = { x: 1.4, wide: 16.4, top: 0 };
 let cabinet, bay = 0;  // the doors under the records, and the one you are at
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
@@ -218,6 +219,7 @@ function buildBar() {
   const wallLight = new THREE.PointLight(AMBER, 34, 24, 1.6);  // what the bulbs throw on the wall and counter
   wallLight.position.set(1.5, 2.6, WALL_Z + 2.6);
   scene.add(wallLight);
+  house.add(wallLight);
 
   // candles in glasses around the crate
   // (unlit materials: a light this close would bleach them)
@@ -230,6 +232,7 @@ function buildBar() {
   const wax = new THREE.MeshBasicMaterial({ color: 0xf0a050 });
   const flame = new THREE.MeshBasicMaterial({ color: 0xfff0cc });
   const coldGlass = new THREE.MeshBasicMaterial({ map: glassTexture, color: 0x4a3a34 }), coldWax = new THREE.MeshBasicMaterial({ color: 0x5a3a22 });
+  for (const each of [glass, wax, flame, coldGlass, coldWax]) { each.userData.own = true; house.paint(each); }
   const candles = [[-5.3, 1.9, 1], [7.9, -.4, 1], [-5, -2.6, 0], [7.4, -3.6, 0], [2.9, -4.4, 0], [-2.6, -4.8, 0]];
   candles.forEach(([x, z, bright], i) => {
     const candle = new THREE.Mesh(new THREE.CylinderGeometry(.22, .18, .42, 24), [glass, wax, wax]);
@@ -239,6 +242,7 @@ function buildBar() {
     tip.position.set(x, .52, z);
     scene.add(candle, tip);
     const lights = [{ glow: glow(x, .6, z, 1.5, .7), base: .7, depth: .2, seed: x * 7 }];
+    lights[0].glow.material.userData.own = true;
     candleGlows.push({ glow: lights[0].glow, flame: new THREE.Vector3(x, .6, z) });
     if (bright) {
       const light = new THREE.PointLight(0xff8a3c, 9, 9);
@@ -258,7 +262,9 @@ function buildBar() {
     });
   });
 
-  scene.add(new THREE.HemisphereLight(0xffd9b0, 0x2a1408, .5));
+  const everywhere = new THREE.HemisphereLight(0xffd9b0, 0x2a1408, .5);
+  scene.add(everywhere);
+  house.add(everywhere, 0x8fa4e0, .3);  // a little moonlight, enough to find your way
   const lamp = new THREE.SpotLight(0xffe2bd, 480, 30, .6, .7);  // the lamp over the crate and turntable
   lamp.position.set(2.2, 10.5, 5.5);
   lamp.target.position.set(1, 1, .6);
@@ -267,6 +273,10 @@ function buildBar() {
   lamp.shadow.bias = -.0004;
   lamp.shadow.normalBias = .02;
   scene.add(lamp, lamp.target);
+  house.add(lamp);
+  house.dims(scene, [cabinet.group]);  // (behind its doors the cabinet has its own light)
+  house.paint(cabinet.handles);
+  switches.add('house', null, null, (on, atOnce) => house.set(on, atOnce || calm));
 }
 
 // ---------- the crate and its records ----------
@@ -1215,6 +1225,7 @@ async function hangFrames(wanted) {
   if (year !== wanted) return;
   frames?.takeDown();
   frames = buildFrames({ THREE, scene, drawn, write }, found, wanted);
+  house.dims(frames.group);
   $('awards').setAttribute('aria-label', listeningIn(wanted));
   $('awards').replaceChildren(...frames.words.map(words => Object.assign(document.createElement('li'), { textContent: words })));
   $('to-frames').hidden = $('to-frames').disabled = false;
@@ -1226,6 +1237,7 @@ async function hangFrames(wanted) {
 let incense = [];
 function lightIncense() {
   incense = [{ size: .62 }, { size: 1.35, body: 2.4 }].map((look, seed) => buildIncense({ THREE, scene, glow, seed, ...look }));
+  for (const { smoke } of incense) house.paint(smoke);
   incense[1].group.position.set(26, ROOM.floor + 10.5, 16.3);
   incense.forEach(({ tip }, i) => flickering.push({ glow: tip, base: .6, depth: .35, seed: 3 + i * 5 }));
 }
@@ -1409,6 +1421,7 @@ function frame(now) {
   jukebox.move(dt, calm ? 40 : 11);
   if (!calm) jukebox.scroll(dt);
   lightUp(dt);
+  house.move(dt);
   driftWisps(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   chatter.rain(outside.raining, spot === 'window');
@@ -1657,11 +1670,14 @@ function listen() {
 buildBar();
 buildTurntable();
 calendar = buildCalendar({ THREE, scene, drawn });
+house.dims(calendar.group);
 lightIncense();
 globe = buildGlobe({ THREE, scene, drawn, glow, wood, ROOM });
 cat = buildCat({ THREE, scene, drawn });
+house.dims(cat.group);
 cat.changed = () => describe();
 outside = buildWindow({ THREE, scene, drawn, ROOM });
+outside.frame.forEach(house.paint);
 shine = buildWallLights({ scene, drawn, ROOM }, UNIT);
 jukebox = Object.assign(buildJukebox({ fader, THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();

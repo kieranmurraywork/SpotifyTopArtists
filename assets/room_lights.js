@@ -42,6 +42,81 @@ export function fader() {
   return fade;
 }
 
+// The lights of the house: the hanging lamps, the wall lamps, the strings of bulbs and the shelves behind the bar. Their
+// light is mostly painted on, so turning them off also darkens the pictures it is painted into, down to moonlight.
+// Returns { add(light, its colour in the dark, its strength in the dark), paint(material): it darkens too, dims(root,
+// but not in these): everything in it does, set(on, atOnce), move(dt) }
+// userData.own: a material with a switch of its own, which stays bright while its colour says it is on.
+export function buildHouseLights() {
+  const level = { value: 1 }, lights = [], glimmer = new THREE.Color();
+  let wanted = 1;
+  // `level` is shared by every material, so nothing is compiled again when it changes
+  const inTheDark = shader => {
+    shader.uniforms.house = level;
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform float house;\nvoid main() {')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix(.25, 1., house);')
+      .replace('#include <colorspace_fragment>', `
+        #ifndef REALLY_LIT
+        {
+          float lit = house;
+          #ifdef OWN_SWITCH
+            float power = diffuse.r;
+            #ifdef USE_COLOR
+              power *= vColor.r;
+            #endif
+            lit = max(house, step(.5, power));
+          #endif
+          #ifdef A_GLOW
+            #ifdef OWN_SWITCH
+              lit = max(lit, .3);  // the neon's cold tubes, just to be seen
+            #endif
+            gl_FragColor.rgb *= lit;
+          #else  // bright and dark come close together, or the pools of light would still show
+            float seen = dot(gl_FragColor.rgb, vec3(.3, .6, .1));
+            gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, vec3(seen), .5) * vec3(.42, .5, .8) / (1. + 30. * seen), gl_FragColor.rgb, lit);
+          #endif
+        }
+        #endif
+        #include <colorspace_fragment>`);
+  };
+  const paint = material => {
+    if (material.onBeforeCompile === inTheDark) return;
+    const defines = { ...material.defines };
+    if (material.isMeshLambertMaterial || material.isMeshPhongMaterial || material.isMeshStandardMaterial) defines.REALLY_LIT = '';  // by the real lights
+    if (material.blending === THREE.AdditiveBlending) defines.A_GLOW = '';
+    if (material.userData.own) defines.OWN_SWITCH = '';
+    Object.assign(material, { defines, onBeforeCompile: inTheDark, needsUpdate: true });
+  };
+  const show = () => {
+    for (const { light, bright, colour, dark, strength } of lights) {
+      light.intensity = strength + (bright - strength) * level.value;
+      light.color.copy(glimmer.copy(dark).lerp(colour, level.value));
+    }
+  };
+  return {
+    add(light, dark = light.color, strength = 0) {
+      lights.push({ light, bright: light.intensity, colour: light.color.clone(), dark: new THREE.Color(dark), strength });
+      show();
+    },
+    paint,
+    dims(root, except = []) {
+      if (except.includes(root)) return;
+      for (const each of [root.material ?? []].flat()) paint(each);
+      for (const child of root.children) this.dims(child, except);
+    },
+    set(on, atOnce) {
+      wanted = on ? 1 : 0;
+      if (atOnce) { level.value = wanted; show(); }
+    },
+    move(dt) {
+      if (level.value === wanted) return;
+      level.value += (wanted - level.value) * (1 - Math.exp(-7 * dt));
+      if (Math.abs(wanted - level.value) < .002) level.value = wanted;
+      show();
+    },
+  };
+}
+
 // A strip along the back of the record unit, shining on the wall round it. unit: { x, wide, top } of the unit.
 // Returns shine(dt, colour or null)
 export function buildWallLights({ scene, drawn, ROOM }, unit) {

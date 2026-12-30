@@ -16,7 +16,7 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
     parent.add(mesh);
     return mesh;
   };
-  const brass = new THREE.MeshBasicMaterial({ color: 0x8a6030 });
+  const brass = new THREE.MeshBasicMaterial({ color: 0x8a6030 }), handles = brass.clone();
 
   // ---------- inside: painted light, warm at the top where the lamp is ----------
   const inside = (across_, down, light) => drawn(256, 256, (c, w) => {
@@ -57,7 +57,7 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
     leaf.position.set(middle, 0, THICK / 2);
     leaf.receiveShadow = true;
     hinge.add(leaf);
-    add(.14, .7, .05, (left ? 1 : -1) * (w - .52), .6, THICK + .02, brass, hinge);
+    add(.14, .7, .05, (left ? 1 : -1) * (w - .52), .6, THICK + .02, handles, hinge);
     group.add(hinge);
     doors.push({ hinge, way: left ? -1 : 1, open: 0 });
     hinge.traverse(part => { part.userData.bay = i; part.userData.leaf = true; });
@@ -127,7 +127,7 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
   let pulling = 0, pulled = 0;
   const gentle = x => x * x * (3 - 2 * x);
   return {
-    group, bays, seen,
+    group, bays, seen, handles,
     open: bay => gentle(doors[bay].open),
     move(dt, wanted, calm) {
       let lit = 0;

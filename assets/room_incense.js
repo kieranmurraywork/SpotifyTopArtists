@@ -4,7 +4,7 @@ const LONG = 2.3, TILT = .16;                 // the stick, and how far it leans
 const SMOKE = { wide: 1.7, high: 4.6 };
 
 // size: 1 is a stick nine inches long; body: how thick and strong the smoke is (more, to be seen from far away).
-// Returns { group (put it where it should stand), tip (its glow, to flicker), drift(time, camera) }
+// Returns { group (put it where it should stand), tip (its glow, to flicker), smoke (its material), drift(time, camera) }
 export function buildIncense({ THREE, scene, glow, seed = 0, size = 1, body = 1 }) {
   const group = new THREE.Group();
   group.scale.setScalar(size);
@@ -50,7 +50,7 @@ export function buildIncense({ THREE, scene, glow, seed = 0, size = 1, body = 1 
       }` }), end.x, end.y + .04);
   scene.add(group);
 
-  return { group, tip, drift(time, camera) {
+  return { group, tip, smoke: smoke.material, drift(time, camera) {
     if (time !== null) air.time.value = time + seed * 40;
     smoke.rotation.y = Math.atan2(camera.position.x - group.position.x, camera.position.z - group.position.z);
   } };

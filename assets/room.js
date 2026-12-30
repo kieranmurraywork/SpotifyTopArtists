@@ -479,28 +479,13 @@ const bigLabelShape = new THREE.CylinderGeometry(SLEEVE * .23, SLEEVE * .23, .02
 const holeShape = new THREE.CylinderGeometry(SLEEVE * .012, SLEEVE * .012, .024, 16).rotateX(Math.PI / 2);
 const holeMaterial = new THREE.MeshBasicMaterial({ color: 0x050505 });
 
-function edgeColour(picture) {
-  const size = 24, c = Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d', { willReadFrequently: true });
-  c.imageSmoothingQuality = 'high';
-  c.drawImage(picture, 0, 0, size, size);
-  const { data } = c.getImageData(0, 0, size, size), sum = [0, 0, 0];
-  let many = 0;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    if (x > 0 && y > 0 && x < size - 1 && y < size - 1) continue;
-    for (const i of [0, 1, 2]) sum[i] += data[(y * size + x) * 4 + i];
-    many++;
-  }
-  return `rgb(${sum.map(total => Math.round(total / many))})`;
-}
-
-// The paper label: the cover, whole (Spotify's rules: never cropped), in a ring the colour of its edges.
-// Without one, the names.
+// The paper label: the cover, a little larger than the label so its edges are cut off (the user's choice).
+// Without one, the names on the cover's colour.
 const labelTexture = record => drawn(512, 512, (c, w) => {
   c.fillStyle = `#${record.color.getHexString()}`; c.fillRect(0, 0, w, w);
   if (record.picture) {
-    const side = w * .7;  // its corners just reach the label's edge
+    const side = w * 1.06;
     c.imageSmoothingQuality = 'high';
-    c.fillStyle = edgeColour(record.picture); c.fillRect(0, 0, w, w);
     c.drawImage(record.picture, (w - side) / 2, (w - side) / 2, side, side);
     return;
   }

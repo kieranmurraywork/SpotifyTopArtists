@@ -86,9 +86,9 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
     c.fillStyle = '#070202'; for (let x = 4; x < w / scale; x += 8) c.fillRect(x * scale, 0, .9 * scale, h);
   }), middle.x, ROOM.ceiling, middle.z, quarter, 0);
 
-  // strings of small bulbs, sagging along the left wall over the records
+  // strings of small bulbs, sagging high along the left wall, well over the records and the calendar
   const bulbs = [], wires = [];
-  for (const [height, sag, offset] of [[3.2, .75, 0], [1.9, .6, 2.4]]) {
+  for (const [height, sag, offset] of [[9.7, .75, 0], [8.4, .6, 2.4]]) {
     for (let span = -7; span < 7; span++) {
       const hang = t => new THREE.Vector3(offset + (span + t) * 5, height - sag * 4 * t * (1 - t), ROOM.left + .35);
       for (let i = 0; i < 24; i++) wires.push(hang(i / 24), hang((i + 1) / 24));

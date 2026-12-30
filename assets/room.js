@@ -538,6 +538,7 @@ const listeningIn = when => `Your listening, ${when === 'all' ? 'all time' : whe
 let outside;  // the window and its sky
 const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
+  bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
   chair: ['', 'Drag to look around. Click the records to get up.'],
   get window() { return [outside.sky.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
@@ -865,6 +866,11 @@ const spots = {
     const down = y - back * tan * .06;  // as for the frames
     return { ...lookFrom(x - sway.x * .8 * drift, down - sway.y * .4 * drift, ROOM.right - back, x, down, ROOM.right), view, near: back + 14, far: back + 70 };
   },
+  bar() {  // only on the way round when the room is left alone
+    const drift = calm ? 0 : 1;
+    return { ...lookFrom(5 + sway.x * .3 * drift, 5.5 - sway.y * .3 * drift, 13.5 + sway.x * 1.2 * drift, ROOM.bar, 4.6, 13),
+             view: camera.aspect > 1.1 ? 46 : 62, near: 40, far: 110 };
+  },
   jukebox() {
     const view = 36, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), face = JUKEBOX.x - JUKEBOX.deep / 2;
     const back = Math.max(14.5, JUKEBOX.wide * 1.1 / (tan * camera.aspect)), drift = calm ? 0 : 1;
@@ -903,31 +909,37 @@ function go(place) {
   putBack();
   if (SIDE_TRIPS.includes(place) && !SIDE_TRIPS.includes(spot)) cameFrom = spot;
   if (place === 'jukebox' && !jukebox.playlists.length) fillJukebox();
-  glide.from = { aim: glide.done === 1 ? spots[spot]().aim : null, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
-                 near: scene.fog.near, far: scene.fog.far };
+  const aim = glide.done === 1 ? spots[spot]().aim : null;
   spot = place;
   if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
-  glide.done = calm ? 1 : 0;
-  glide.seconds = Math.min(3.6, 2.4 + .7 * camera.quaternion.angleTo(spots[spot]().turn));  // longer for a bigger turn
+  startGlide(Math.min(3.6, 2.4 + .7 * camera.quaternion.angleTo(spots[spot]().turn)), aim);  // longer for a bigger turn
   describe();
+}
+function startGlide(seconds, aim = null) {  // from where the view is now
+  glide.from = { aim, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov, near: scene.fog.near, far: scene.fog.far };
+  glide.done = calm ? 1 : 0;
+  glide.seconds = seconds;
 }
 
 // ---------- just listening ----------
-// Sit still in the armchair while a record plays and the buttons fade, the lights go down a little and the
-// view drifts. None of it follows the music (Spotify's rules). Anything you do brings the buttons back.
-const STILL = 6;  // seconds
-const listening = { on: false, amount: 0, time: 0, since: performance.now(), lock: null };  // amount: 0 to 1, eased; time: drifting
+// Sit still in the armchair while a record plays, or leave the room alone for a minute anywhere, and the buttons
+// fade, the lights go down a little and the view drifts, moving on to another spot now and then. None of it
+// follows the music (Spotify's rules). Anything you do brings the buttons back, wherever the view has got to.
+const STILL = 6, LEFT_ALONE = 60;              // seconds before it starts: in the armchair with a record on, and otherwise
+const TOUR = ['chair', 'window', 'bar', 'records'], STAY = 40, STAY_WITH_MUSIC = 120, STROLL = 9;  // seconds at each (the first one longer in the armchair with music), and between them
+const listening = { on: false, amount: 0, time: 0, move: 0, strolling: false, since: performance.now(), lock: null };  // amount: 0 to 1, eased; time: drifting; move: when to move on
+const settledIn = () => spot === 'chair' && player.playing && !player.ended;
 
 function canFade() {
   const { activeElement } = document;
-  return spot === 'chair' && glide.done === 1 && player.playing && !player.ended && $('notice').hidden
+  return records.length > 0 && !inHand() && (glide.done === 1 || listening.strolling) && $('notice').hidden
     && !(activeElement?.matches('button, a, select') && activeElement.matches(':focus-visible'));
 }
 
 function justListen(on) {
   listening.on = on;
   document.body.classList.toggle('listening', on);
-  if (on) { listening.time = 0; keepAwake(); } else { listening.lock?.release().catch(() => {}); listening.lock = null; }
+  if (on) { listening.time = 0; listening.move = settledIn() ? STAY_WITH_MUSIC : STAY; keepAwake(); } else { listening.lock?.release().catch(() => {}); listening.lock = null; }
 }
 
 async function keepAwake() {  // where the browser can; it lets go by itself whenever the tab is hidden
@@ -941,15 +953,28 @@ async function keepAwake() {  // where the browser can; it lets go by itself whe
 
 function stirred() {
   listening.since = performance.now();
-  if (listening.on) justListen(false);
+  if (!listening.on) return;
+  justListen(false);
+  if (listening.strolling && glide.done < 1) startGlide(1.4);  // on the way somewhere: get there now
+  listening.strolling = false;
+}
+
+function strollOn() {
+  go(TOUR[(TOUR.indexOf(spot) + 1) % TOUR.length]);
+  glide.seconds = STROLL;
+  listening.strolling = true;
+  listening.move = listening.time + STROLL + STAY;
 }
 
 function settleDown(dt, now) {
   if (!canFade()) stirred();
-  else if (!listening.on && now - listening.since > STILL * 1000) justListen(true);
+  else if (!listening.on && now - listening.since > (settledIn() ? STILL : LEFT_ALONE) * 1000) justListen(true);
   const wanted = listening.on ? 1 : 0;
   listening.amount += (wanted - listening.amount) * (1 - Math.exp(-dt / (listening.on ? 2.5 : .5)));
-  if (listening.on) listening.time += dt;
+  if (!listening.on) return;
+  listening.time += dt;
+  if (glide.done === 1) listening.strolling = false;
+  if (!calm && listening.time > listening.move) strollOn();
 }
 
 function watchForStirring() {
@@ -1128,8 +1153,9 @@ function resize() {
 
 function moveCamera(dt) {
   const ease = 1 - Math.exp(-4 * dt);
-  sway.x += (pointer.x - sway.x) * ease;
-  sway.y += (pointer.y - sway.y) * ease;
+  const { amount, time } = listening;  // left alone, the view sways by itself instead of with the pointer
+  sway.x += (mix(pointer.x, Math.sin(time * .11) * .9, amount) - sway.x) * ease;
+  sway.y += (mix(pointer.y, Math.sin(time * .083) * .7, amount) - sway.y) * ease;
   const settle = 1 - Math.exp(-(calm ? 40 : 7) * dt);
   for (const way of ['across', 'up']) looking[way] += (looking.to[way] - looking[way]) * settle;
   const view = spots[spot]();

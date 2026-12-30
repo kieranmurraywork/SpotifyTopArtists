@@ -149,7 +149,7 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
 
 // The armchair in the near left corner, facing down the room, with a lamp on a table beside it.
 // Returns { chair, facing } (facing: radians from +z towards +x).
-export function buildArmchair({ THREE, scene, box, drawn, glow }) {
+export function buildArmchair({ THREE, scene, box, drawn, glow, switches }) {
   const facing = 1.76, chair = new THREE.Group();
   const leather = drawn(256, 256, (c, w) => {
     c.fillStyle = '#6a2516'; c.fillRect(0, 0, w, w);
@@ -205,9 +205,14 @@ export function buildArmchair({ THREE, scene, box, drawn, glow }) {
   round(.5, .7, .3, 5.3, dark); round(.12, .12, 2, 6.3, dark); round(1, 1.6, 1.9, 8, lit);
   table.position.set(-13.4, ROOM.floor, 19);
   scene.add(table);
-  glow(-13.4, .6, 19, 8, .4, true);
+  const halo = glow(-13.4, .6, 19, 8, .4, true);
   const light = new THREE.PointLight(0xff9a4c, 70, 24, 1.5);
   light.position.set(-12.2, 2.8, 17.6);
   scene.add(light);
+  switches.add('armchair lamp', [3.4, 3.6, 3.4], [-13.4, ROOM.floor + 7.6, 19], on => {
+    lit.color.setScalar(on ? 1 : .13);
+    halo.visible = on;
+    light.intensity = on ? 70 : 0;
+  });
   return { chair, facing };
 }

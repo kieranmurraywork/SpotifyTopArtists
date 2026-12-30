@@ -13,6 +13,7 @@ const { buildWallLights, fader, strongColour, SOFT_WHITE } = await import(`./roo
 const { buildCalendar } = await import(`./room_calendar.js${new URL(import.meta.url).search}`);
 const { chatter } = await import(`./room_chatter.js${new URL(import.meta.url).search}`);
 const { buildWindow, WINDOW } = await import(`./room_window.js${new URL(import.meta.url).search}`);
+const { buildSwitches } = await import(`./room_switches.js${new URL(import.meta.url).search}`);
 const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
@@ -135,6 +136,32 @@ scene.fog = new THREE.Fog(0x0b0706, 14, 30);
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 120);
 scene.add(camera);
 
+// A curl of smoke from a candle that has just gone out
+const wisps = [];  // {sprite, age, from}
+function wisp(x, y, z) {
+  for (let i = 0; i < 5; i++) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTexture, transparent: true, depthWrite: false, opacity: 0 }));
+    scene.add(sprite);
+    wisps.push({ sprite, age: -i * .16, from: [x, y, z] });
+  }
+}
+function driftWisps(dt) {
+  for (const each of [...wisps]) {
+    const { sprite, from: [x, y, z] } = each, t = clamp((each.age += dt) / 2.4);
+    sprite.position.set(x + Math.sin(t * 5 + y) * .12 * t, y + t * 1.7, z);
+    sprite.scale.setScalar(.12 + t * .5);
+    sprite.material.opacity = each.age > 0 ? .3 * Math.sin(Math.PI * Math.sqrt(t)) : 0;
+    if (t < 1) continue;
+    scene.remove(sprite); sprite.material.dispose();
+    wisps.splice(wisps.indexOf(each), 1);
+  }
+}
+const smokeTexture = drawn(64, 64, (c, w) => {
+  const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  g.addColorStop(0, 'rgba(214,190,170,.8)'); g.addColorStop(1, 'rgba(214,190,170,0)');
+  c.fillStyle = g; c.fillRect(0, 0, w, w);
+});
+
 const flickering = [];  // {light or sprite, base, seed}
 const glowTexture = drawn(128, 128, (c, w) => {
   const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
@@ -162,12 +189,13 @@ function box(w, h, d, x, y, z, material, parent = scene) {
 }
 
 let armchair;  // { chair, facing }
+const switches = buildSwitches({ THREE, scene });
 const UNIT = { x: 1.4, wide: 16.4, top: 0 };
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
   buildRoom({ THREE, scene, box, drawn, wood, glow });
-  buildFurniture({ THREE, scene, drawn, glow, ROOM });
-  armchair = buildArmchair({ THREE, scene, box, drawn, glow });
+  buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm });
+  armchair = buildArmchair({ THREE, scene, box, drawn, glow, switches });
   const counterWood = wood('#2b160d', '#0d0502', 260);
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;
   counterWood.repeat.set(2, 2);
@@ -195,7 +223,9 @@ function buildBar() {
   const glass = new THREE.MeshBasicMaterial({ map: glassTexture });
   const wax = new THREE.MeshBasicMaterial({ color: 0xf0a050 });
   const flame = new THREE.MeshBasicMaterial({ color: 0xfff0cc });
-  for (const [x, z, bright] of [[-5.3, 1.9, 1], [7.9, -.4, 1], [-5, -2.6, 0], [7.4, -3.6, 0], [2.9, -4.4, 0], [-2.6, -4.8, 0]]) {
+  const coldGlass = new THREE.MeshBasicMaterial({ map: glassTexture, color: 0x4a3a34 }), coldWax = new THREE.MeshBasicMaterial({ color: 0x5a3a22 });
+  const candles = [[-5.3, 1.9, 1], [7.9, -.4, 1], [-5, -2.6, 0], [7.4, -3.6, 0], [2.9, -4.4, 0], [-2.6, -4.8, 0]];
+  candles.forEach(([x, z, bright], i) => {
     const candle = new THREE.Mesh(new THREE.CylinderGeometry(.22, .18, .42, 24), [glass, wax, wax]);
     candle.position.set(x, .21, z);
     const tip = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 10), flame);
@@ -203,14 +233,24 @@ function buildBar() {
     tip.position.set(x, .52, z);
     scene.add(candle, tip);
     // a little towards the camera, so the counter doesn't slice through the glow
-    flickering.push({ glow: glow(x * .95, .85, z + .7, 1.5, .7), base: .7, depth: .2, seed: x * 7 });
+    const lights = [{ glow: glow(x * .95, .85, z + .7, 1.5, .7), base: .7, depth: .2, seed: x * 7 }];
     if (bright) {
       const light = new THREE.PointLight(0xff8a3c, 9, 9);
       light.position.set(x, .9, z);
       scene.add(light);
-      flickering.push({ light, base: 9, depth: .15, seed: x * 7 });
+      lights.push({ light, base: 9, depth: .15, seed: x * 7 });
     }
-  }
+    flickering.push(...lights);
+    switches.add(`candle ${i + 1}`, [.9, 1.2, .9], [x, .5, z], (on, atOnce) => {
+      tip.visible = on;
+      candle.material = on ? [glass, wax, wax] : [coldGlass, coldWax, coldWax];
+      for (const each of lights) {  // (a light that is only at 0 costs no pause, as one taken away would)
+        each.off = !on;
+        if (each.light) each.light.intensity = on ? each.base : 0; else each.glow.visible = on;
+      }
+      if (!on && !atOnce) wisp(x, .6, z);
+    });
+  });
 
   scene.add(new THREE.HemisphereLight(0xffd9b0, 0x2a1408, .5));
   const lamp = new THREE.SpotLight(0xffe2bd, 480, 30, .6, .7);  // the lamp over the crate and turntable
@@ -539,7 +579,7 @@ let outside;  // the window and its sky
 const PLACES = {  // what to say away from the records
   door: ['The record room', 'Your top albums and songs are on the left'],
   bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
-  chair: ['', 'Drag to look around. Click the records to get up.'],
+  chair: ['', 'Drag to look around. Click a lamp or candle to switch it, or the records to get up.'],
   get window() { return [outside.sky.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
 };
@@ -1198,6 +1238,7 @@ function frame(now) {
   jukebox.move(dt, calm ? 40 : 11);
   if (!calm) jukebox.scroll(dt);
   lightUp(dt);
+  driftWisps(dt);
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   moveCamera(dt);
   if (!calm) outside.drift(now / 1000, camera);
@@ -1208,7 +1249,8 @@ function frame(now) {
                                   listening.amount > .01 ? .22 * listening.amount : 0);
   dim.material.depthTest = listening.amount <= .01;  // the lights go down on everything, near things too
   dim.visible = dim.material.opacity > 0;
-  if (!calm) for (const { glow, light, base, depth, seed } of flickering) {
+  if (!calm) for (const { glow, light, base, depth, seed, off } of flickering) {
+    if (off) continue;
     const t = now / 1000 + seed;
     const value = base * (1 - depth + depth * (Math.sin(t * 5.1) * .5 + Math.sin(t * 8.7 + seed) * .3 + Math.sin(t * 1.9) * .2));
     if (light) light.intensity = value; else glow.material.opacity = value;
@@ -1218,14 +1260,16 @@ function frame(now) {
 
 // ---------- mouse, touch and keyboard ----------
 const ray = new THREE.Raycaster();
-// What is under the pointer: { record, track } (track: a line on its back, or -1), { box } a crate or the
+const TOUCHY = ['door', 'records', 'chair', 'bar'];  // where lamps and candles can be switched
+// What is under the pointer: { switch } a lamp, candle or the neon sign, { record, track } (track: a line on its back, or -1), { box } a crate or the
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, calendar.group, outside.group, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, sideboard, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
+  if (hit.userData.switch) return { switch: hit.userData.switch };
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
   if (spot === 'jukebox' && top === jukebox.group) return { playlist: jukebox.hit(hit) };
@@ -1255,7 +1299,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? (pick(e).place && !['frames', 'window'].includes(spot) ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && !['frames', 'window'].includes(spot) ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1284,6 +1328,7 @@ function listen() {
     if (moved) { if (flicking()) goTo(Math.round(active.target)); else if (flippingLists()) turnJukebox(Math.round(jukebox.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
+    if (clicked.switch) { switches.toggle(clicked.switch); return; }
     if (['frames', 'window'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
     if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
@@ -1369,6 +1414,9 @@ function listen() {
   const showChatter = () => $('chatter').setAttribute('aria-pressed', chatter.on);
   $('chatter').onclick = () => { chatter.on = !chatter.on; showChatter(); };
   showChatter();
+  switches.changed = () => { $('lights').hidden = !switches.someOff; };
+  switches.changed();
+  $('lights').onclick = switches.allOn;
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => chatter.wake(), true);
   $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);

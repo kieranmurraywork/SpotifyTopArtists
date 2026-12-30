@@ -2,13 +2,14 @@
 // Same axes and sizes as room_bar.js (one unit is four inches, the bar is at +x), and like the room itself
 // everything is unlit with its light painted on, and repeated shapes are drawn in one go.
 // The far wall is kept clear from z = 18 to the right wall, for the frames.
-export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
+export function buildFurniture({ THREE, scene, drawn, glow, ROOM, switches, calm }) {
   const quarter = Math.PI / 2, { floor } = ROOM;
   const plain = options => new THREE.MeshBasicMaterial(options);
   const block = (w, h, d, x, y, z, material) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
     scene.add(mesh);
+    return mesh;
   };
   const tube = (top, bottom, height, sides = 24) => new THREE.CylinderGeometry(top, bottom, height, sides);
   // One shape in many places: [x, y, z, size = 1]
@@ -19,7 +20,13 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
       if (colours) mesh.setColorAt(i, new THREE.Color(colours[i]));
     });
     scene.add(mesh);
+    return mesh;
   };
+  const paint = (many, i, strength) => {  // one of the many brighter or darker
+    many.setColorAt(i, new THREE.Color().setScalar(strength));
+    many.instanceColor.needsUpdate = true;
+  };
+  const UNLIT_TOP = .3;
   // Lit from the top, fading down
   const fading = (top, middle, bottom) => drawn(8, 128, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h);
@@ -96,6 +103,13 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
   sign.rotation.y = -quarter;
   sign.position.set(wall - .4, 13.4, middle);
   scene.add(sign);
+  let sputter = [];
+  switches.add('neon', [1, 3.4, 16], [wall - .6, 13.4, middle], (on, atOnce) => {
+    sputter.forEach(clearTimeout);
+    const glows = strength => sign.material.color.setScalar(strength), UNLIT = .06;
+    if (!on || atOnce || calm) { glows(on ? 1 : UNLIT); return; }
+    sputter = [[0, .8], [70, UNLIT], [190, 1], [250, .2], [420, .9], [470, .4], [540, 1]].map(([after, strength]) => setTimeout(glows, after, strength));
+  });
 
   // ---------- on and around the counter ----------
   const COUNTER = 3;
@@ -119,7 +133,8 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
 
   // ---------- small lamps, and the tables under them ----------
   const lampGlow = plain({ map: fading('#c4702c', '#ffc070', '#d9853a') });
-  const lamps = [], lamp = (x, y, z) => { lamps.push([x, y, z]); glow(x, y + 1.5, z, 4.2, .4, true); };
+  const lamps = [], lamp = (x, y, z) => { lamps.push([x, y, z]); halos.push(glow(x, y + 1.5, z, 4.2, .4, true)); };
+  const halos = [], tops = [];  // for each lamp: its glow, and what sets the light on its table
   const tableTop = drawn(256, 256, (c, w) => {
     c.fillStyle = '#2c130a'; c.fillRect(0, 0, w, w);
     const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w * .6);
@@ -127,7 +142,8 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
     c.fillStyle = g; c.fillRect(0, 0, w, w);
   });
   const lit = plain({ map: tableTop });
-  repeat(tube(2.3, 2.2, .3, 40), [trim, lit, dark], tables.map(([x, z]) => [x, floor + 6, z]));
+  const small = repeat(tube(2.3, 2.2, .3, 40), [trim, lit, dark], tables.map(([x, z]) => [x, floor + 6, z]), tables.map(() => 0xffffff));
+  tables.forEach((_, i) => tops.push(on => paint(small, i, on ? 1 : UNLIT_TOP)));
   repeat(tube(.2, .2, 5.8, 12), darkBrass, tables.map(([x, z]) => [x, floor + 3, z]));
   repeat(tube(1.2, 1.4, .2), dark, tables.map(([x, z]) => [x, floor + .1, z]));
   for (const [x, z] of tables) lamp(x, floor + 6.15, z);
@@ -152,11 +168,18 @@ export function buildFurniture({ THREE, scene, drawn, glow, ROOM }) {
       block(3.4, 1.1, deep - .3, x + side * 4.4, floor + 4.1, z, [padded, padded, leatherTop, dark, leather, leather]);
       block(3, 3.6, deep - .6, x + side * 4.4, floor + 1.8, z, end);
     }
-    block(4.6, .3, deep - .8, x, floor + 7, z, [trim, trim, lit, dark, trim, trim]);
+    const top = lit.clone();
+    block(4.6, .3, deep - .8, x, floor + 7, z, [trim, trim, top, dark, trim, trim]);
+    tops.push(on => top.color.setScalar(on ? 1 : UNLIT_TOP));
     block(.7, 6.9, .7, x, floor + 3.4, z, dark);
     lamp(x, floor + 7.15, z + .6);
   }
   repeat(tube(.45, .55, .15), brass, lamps.map(([x, y, z]) => [x, y + .07, z]));
   repeat(tube(.06, .06, 1.2, 8), brass, lamps.map(([x, y, z]) => [x, y + .7, z]));
-  repeat(tube(.45, .8, .9), lampGlow, lamps.map(([x, y, z]) => [x, y + 1.6, z]));
+  const shades = repeat(tube(.45, .8, .9), lampGlow, lamps.map(([x, y, z]) => [x, y + 1.6, z]), lamps.map(() => 0xffffff));
+  lamps.forEach(([x, y, z], i) => switches.add(`lamp ${i + 1}`, [2, 2.6, 2], [x, y + 1.2, z], on => {
+    paint(shades, i, on ? 1 : .13);
+    halos[i].visible = on;
+    tops[i](on);
+  }));
 }

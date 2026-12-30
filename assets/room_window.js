@@ -67,21 +67,29 @@ const SKY = `
   void main() {
     vec3 way = normalize(at - cameraPosition);
     vec2 p = vec2(atan(way.x, way.z), asin(way.y) + .085);  // across, and up from a horizon a little below you
+    vec2 px = fwidth(p);
     float high = clamp(p.y / .45, 0., 1.);
     vec3 colour = mix(low, top, pow(high, .55)) + haze * .28 * exp(-max(p.y, 0.) * 22.);
-    float band = exp(-pow((p.y - .23 - p.x * .55) / .1, 2.)), dust = cloud(p * 9.);
-    colour += milky * band * vec3(.10, .115, .17) * smoothstep(.25, .8, dust);
-    float puffs = smoothstep(.45, .85, cloud(vec2(p.x * 5. + time * .002, p.y * 13.)));  // clouds, lit by whatever is low in the sky
-    colour = mix(colour, mix(low, haze, .7) * (.75 + .5 * sun), clouds * puffs * smoothstep(.0, .1, p.y) * .75);
-    float clear = stars * (1. - puffs * clouds) * smoothstep(.0, .12, p.y);
-    colour += clear * 1.5 * (starsIn(p, 34., .34, .0016) + starsIn(p + 4., 80., .3, .0009) * .8
-            + starsIn(p + 9., 170., .16 + .5 * milky * band, .0005) * .6);
-    vec2 toMoon = p - vec2(-.13, .265);
-    float disc = length(toMoon), edge = fwidth(disc) + .0004;
-    float lit = smoothstep(.026 + edge, .026 - edge, disc) * smoothstep(.024 - edge, .024 + edge, length(toMoon - vec2(.012, .006)));
-    colour = mix(colour, vec3(1., .94, .8) * (.82 + .18 * cloud(p * 70.)), moon * lit);
-    colour += moon * vec3(.5, .56, .7) * (.22 * exp(-disc * 26.) + .05 * exp(-disc * 7.)) * (1. - lit);
-    vec2 px = fwidth(p);
+    // (each part only if it is in the sky now: they are what takes the time)
+    if (milky > 0.) {
+      float band = exp(-pow((p.y - .23 - p.x * .55) / .1, 2.));
+      if (band > .02) colour += milky * band * vec3(.10, .115, .17) * smoothstep(.25, .8, cloud(p * 9.));
+    }
+    float clear = 1.;
+    if (clouds > 0.) {  // lit by whatever is low in the sky
+      float puffs = smoothstep(.45, .85, cloud(vec2(p.x * 5. + time * .002, p.y * 13.)));
+      colour = mix(colour, mix(low, haze, .7) * (.75 + .5 * sun), clouds * puffs * smoothstep(.0, .1, p.y) * .75);
+      clear = 1. - puffs * clouds;
+    }
+    if (stars > 0.) colour += stars * clear * smoothstep(.0, .12, p.y) * 1.5 * (starsIn(p, 34., .34, .0016) + starsIn(p + 4., 80., .3, .0009) * .8
+                            + starsIn(p + 9., 170., .2, .0005) * .6);
+    if (moon > 0.) {
+      vec2 toMoon = p - vec2(-.13, .265);
+      float disc = length(toMoon), edge = length(px) * .7 + .0004;
+      float lit = smoothstep(.026 + edge, .026 - edge, disc) * smoothstep(.024 - edge, .024 + edge, length(toMoon - vec2(.012, .006)));
+      if (disc < .03) colour = mix(colour, vec3(1., .94, .8) * (.82 + .18 * cloud(p * 70.)), moon * lit);
+      colour += moon * vec3(.5, .56, .7) * (.22 * exp(-disc * 26.) + .05 * exp(-disc * 7.)) * (1. - lit);
+    }
     if (flight > 0.) {  // a shooting star: streak is where it starts and how far it goes, flight 0 to 1 along it
       vec2 head = streak.xy + streak.zw * flight, back = -streak.zw * min(flight, .45), here = p - head;
       float down = clamp(dot(here, back) / dot(back, back), 0., 1.), wide = max(.0011 * (1. - .7 * down), px.y * .8);

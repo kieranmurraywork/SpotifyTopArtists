@@ -19,12 +19,14 @@
   #places button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
   body:not([data-spot=jukebox]) #juke { display: none; }
+  body:not([data-spot=window]) #view { display: none; }
+  #view [name=view][value=city] { margin-left: 14px; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
-  #boxes button[aria-pressed=true], #chatter[aria-pressed=true], #juke-shuffle[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #boxes button[aria-pressed=true], #chatter[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
-  #controls, #juke { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  #controls, #juke, #view { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button, select, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
            background: #2a1a12cc; border: 1px solid #f0a95055; border-radius: 999px; padding: 8px 16px; }
   button:hover:enabled, a.button:hover { background: #4a2c1acc; }
@@ -53,7 +55,7 @@
     #deck { padding: 6px 8px; }
     #deck p { max-width: 180px; }
     #panel { padding: 40px 12px 12px; }
-    #controls, #juke { gap: 6px; }
+    #controls, #juke, #view { gap: 6px; }
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
   .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
@@ -118,6 +120,12 @@
     <button id="juke-shuffle" aria-pressed="false">Shuffle</button>
     <a id="juke-spotify" class="button" target="_blank" rel="noopener">Open on Spotify</a>
     <button id="juke-next">Next →</button>
+  </div>
+  <div id="view" role="group" aria-label="Outside the window">
+    <button name="time" value="clock" title="Dawn, day, dusk and night, by the clock on this computer">My clock</button>
+    <button name="time" value="night">Always night</button>
+    <button name="view" value="city">City</button>
+    <button name="view" value="hills">Hills</button>
   </div>
   <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out, or the other box to use that one.</p>
 </div>

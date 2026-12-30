@@ -1420,6 +1420,19 @@ function listen() {
   $('juke-play').onclick = playCurrentList;
   $('juke-shuffle').onclick = () => { player.shuffle = !player.shuffle; };
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
+  // what is outside the window, remembered
+  const outsideNow = { time: 'clock', view: 'city' };
+  try { Object.assign(outsideNow, JSON.parse(localStorage.getItem('room-window'))); } catch { /* as it comes */ }
+  const chooseOutside = () => {
+    for (const button of $('view').children) button.setAttribute('aria-pressed', outsideNow[button.name] === button.value);
+    outside.choose(outsideNow.time, outsideNow.view);
+  };
+  for (const button of $('view').children) button.onclick = () => {
+    outsideNow[button.name] = button.value;
+    try { localStorage.setItem('room-window', JSON.stringify(outsideNow)); } catch { /* not remembered */ }
+    chooseOutside();
+  };
+  chooseOutside();
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
   const showChatter = () => $('chatter').setAttribute('aria-pressed', chatter.on);

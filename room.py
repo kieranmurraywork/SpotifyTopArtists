@@ -1,4 +1,4 @@
-"""The 3D record room at /room: a crate of your top albums to flick through.
+"""The 3D record room at /room: boxes of your top albums and songs to flick through and play.
 
 The page is plain HTML and three.js (assets/room.html, assets/room.js), not NiceGUI: it only
 needs one list from the server, and draws everything in the browser. three.js is the copy that
@@ -17,40 +17,45 @@ import room_login
 import spotify_lookup
 import SpotifyStreamingHistory
 
-CRATE_SIZE = 25
 ASSETS = Path(__file__).parent / "assets"
 THREE_FOLDER = Path(nicegui.__file__).parent / "elements" / "scene" / "dist"  # index.js holds three.js
 
 
-def _first_plays(history, albums):
-    """{(album, artist): "1 May 2023"}: the UK date each of these top_items albums was first played."""
-    rows = history[history["album"].isin([item["title"] for item in albums])]
-    first = rows["ts"].groupby([rows["album"], SpotifyStreamingHistory.album_artist(rows)]).min()
+# Each box: how many records, and who an item is listed under (the same rule its count uses)
+BOXES = {"albums": (25, "album", SpotifyStreamingHistory.album_artist),
+         "songs": (50, "song", SpotifyStreamingHistory.song_artist)}
+
+
+def _first_plays(history, items, column, listed_under):
+    """{(name, artist): "1 May 2023"}: the UK date each of these top_items was first played."""
+    rows = history[history[column].isin([item["title"] for item in items])]
+    first = rows["ts"].groupby([rows[column], listed_under(rows)]).min()
     days = {key: pd.Timestamp(ts).tz_convert(dashboard_stats.UK_TZ) for key, ts in first.items()}
     return {key: f"{day.day} {day:%B %Y}" for key, day in days.items()}
 
 
-def crate_albums(history, n=CRATE_SIZE, look_up=missing_covers.look_up):
-    """The records in the crate, most played first: [{"rank", "title", "artist", "plays",
-    "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (the album's, or
-    None)}]. Asks Spotify only
-    for covers that aren't saved yet; without Spotify those stay None."""
+def box_records(history, kind, n=None, look_up=missing_covers.look_up):
+    """The records in the "albums" or "songs" box, most played first: [{"rank", "title", "artist",
+    "plays", "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (what to
+    play: the album's, or the song's; or None)}]. Asks Spotify only for covers that aren't saved
+    yet; without Spotify those stay None."""
     if history.empty:
         return []
-    albums = dashboard_stats.top_items(history, "albums", "all", n)
-    uris = [item["uri"] for item in albums if item["uri"]]
+    size, column, listed_under = BOXES[kind]
+    items = dashboard_stats.top_items(history, kind, "all", n or size)
+    uris = [item["uri"] for item in items if item["uri"]]
     covers = spotify_lookup.cached_track_covers(uris)
     missing = [uri for uri in uris if uri not in covers]
     if missing:
         covers.update(look_up("tracks", missing) or {})
-    album_uris = spotify_lookup.cached_album_uris(uris)
-    first = _first_plays(history, albums)
+    playable = spotify_lookup.cached_album_uris(uris) if kind == "albums" else {uri: uri for uri in uris}
+    first = _first_plays(history, items, column, listed_under)
     return [{"rank": rank, "title": item["title"], "artist": item["subtitle"], "plays": item["count"],
              "first_played": first[(item["title"], item["subtitle"])],
              "cover": covers.get(item["uri"]),
-             "link": spotify_lookup.uri_to_link(album_uris[item["uri"]]) if item["uri"] in album_uris else None,
-             "uri": album_uris.get(item["uri"])}
-            for rank, item in enumerate(albums, start=1)]
+             "link": spotify_lookup.uri_to_link(playable[item["uri"]]) if item["uri"] in playable else None,
+             "uri": playable.get(item["uri"])}
+            for rank, item in enumerate(items, start=1)]
 
 
 def tracklist(album_uri, get_client=missing_covers.quick_client):
@@ -79,8 +84,9 @@ def attach(app):
     @app.get("/room/crate.json")
     def room_crate():  # not async: FastAPI runs it in a worker thread, so other pages stay responsive
         if not SpotifyStreamingHistory.has_history():
-            return []
-        return crate_albums(SpotifyStreamingHistory.load_history())
+            return {kind: [] for kind in BOXES}
+        history = SpotifyStreamingHistory.load_history()
+        return {kind: box_records(history, kind) for kind in BOXES}
 
     @app.get("/room/tracks.json")
     def room_tracks(album: str):

@@ -13,6 +13,9 @@
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button { pointer-events: auto; }
+  #boxes { display: inline-flex; gap: 6px; margin-bottom: 8px; }
+  #boxes button { padding: 5px 14px; font-size: .8rem; }
+  #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
   #controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -66,6 +69,10 @@
   <p id="notice" role="status" hidden></p>
 </div>
 <div id="panel">
+  <div id="boxes" role="group" aria-label="Box" hidden>
+    <button id="albums" aria-pressed="true">Albums</button>
+    <button id="songs" aria-pressed="false">Songs</button>
+  </div>
   <div aria-live="polite">
     <h1 id="title">Fetching your records…</h1>
     <p id="detail"></p>
@@ -79,7 +86,7 @@
     <a id="spotify" class="button" target="_blank" rel="noopener" hidden>Open on Spotify</a>
     <button id="next">Next →</button>
   </div>
-  <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out.</p>
+  <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out, or the other box to use that one.</p>
 </div>
 <script type="module" src="/assets/room.js?v={{version}}"></script>
 </body>

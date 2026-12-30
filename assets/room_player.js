@@ -122,9 +122,15 @@ function heard(state) {
     return;
   }
   const now = state.track_window.current_track;
-  const same = !state.context?.uri || state.context.uri === album.uri;
-  if (!now || (!album.heard && !same)) return;  // still the music from before this record
-  const index = album.tracks.findIndex(track => track.uri === now.uri || track.uri === now.linked_from?.uri || track.name === now.name);
+  if (!now) return;
+  let index = album.tracks.findIndex(track => track.uri === now.uri || track.uri === now.linked_from?.uri || track.name === now.name);
+  // Spotify may play a single under another of its ids and names: take what starts after we asked
+  if (album.single && index < 0 && !album.heard && album.asked && performance.now() - album.asked > 700 && !state.paused) {
+    album.tracks[0].uri = now.uri;
+    index = 0;
+  }
+  const same = album.single ? index === 0 : !state.context?.uri || state.context.uri === album.uri;
+  if (!album.heard && !same) return;  // still the music from before this record
   const wasLast = song?.last;
   if (album.heard && (!same || (album.tracks.length && index < 0))) {  // Spotify went on to something else
     if (wasLast) { sdk.pause(); finish(); } else { album = null; finish(); notice('Spotify is playing something else now.'); }
@@ -183,14 +189,17 @@ export const player = {
     song = null; elsewhere = false; album = null;
     player.changed();
     if (status !== 'connected') { notice(WHY_SILENT[status]); return; }
-    if (!record.uri) { stopped("This album isn't on Spotify any more, so it can't be played."); return; }
-    const [ready, tracks] = await Promise.all([openPlayer(), fetchTracks(record.uri)]);
+    if (!record.uri) { stopped("This record isn't on Spotify any more, so it can't be played."); return; }
+    const [ready, tracks] = await Promise.all([
+      openPlayer(), record.single ? [{ uri: record.uri, name: record.title, ms: 0 }] : fetchTracks(record.uri)]);
     if (mine !== turn) return;
     if (!ready) { player.playing = false; player.changed(); return; }  // openPlayer said why
-    album = { uri: record.uri, tracks, heard: false };
+    album = { uri: record.uri, single: record.single, tracks, heard: false, asked: 0 };
     try {
-      await ask(`/play?device_id=${device ?? ready}`, { context_uri: record.uri, offset: { position: from }, position_ms: 0 });
+      await ask(`/play?device_id=${device ?? ready}`, record.single ? { uris: [record.uri], position_ms: 0 }
+        : { context_uri: record.uri, offset: { position: from }, position_ms: 0 });
       if (mine !== turn) { if (!album) sdk.pause(); return; }  // taken off meanwhile
+      album.asked = performance.now();
     } catch (error) {
       if (mine === turn) { album = null; stopped(error.message); }
       return;
@@ -223,7 +232,7 @@ export const player = {
     player.changed();
   },
 
-  get canSkip() { return Boolean(album?.heard) && !elsewhere && !player.ended; },
+  get canSkip() { return Boolean(album?.heard) && !album.single && !elsewhere && !player.ended; },
   next() {
     if (!player.canSkip) return;
     if (song?.last) { sdk.pause(); finish(); } else sdk.nextTrack();

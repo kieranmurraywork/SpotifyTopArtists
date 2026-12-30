@@ -782,7 +782,7 @@ const lookFrom = (x, y, z, atX, atY, atZ) => {
   LOOK.position.set(x, y, z);
   LOOK.up.set(0, 1, 0);
   const m = new THREE.Matrix4().lookAt(LOOK.position, new THREE.Vector3(atX, atY, atZ), LOOK.up);
-  return { position: LOOK.position.clone(), turn: new THREE.Quaternion().setFromRotationMatrix(m) };
+  return { position: LOOK.position.clone(), turn: new THREE.Quaternion().setFromRotationMatrix(m), aim: new THREE.Vector3(atX, atY, atZ) };
 };
 const RECORDS_VIEW = 35;  // the field of view at the records: everything there is sized for it
 const spots = {
@@ -796,7 +796,7 @@ const spots = {
     const across = armchair.facing + .13 + looking.across + Math.sin(time * .07) * .16 * drift;
     const up = -.06 + looking.up + Math.sin(time * .045) * .035 * drift;
     const x = -12.7, y = 4.2, z = 12.4;  // sitting down
-    return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)),
+    return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)), aim: null,  // nothing in particular to look at
              view: camera.aspect > 1.1 ? 56 : 74, near: 34, far: 110 };
   },
   frames() {
@@ -819,17 +819,27 @@ function lookAround(across, up) {
   looking.to.across = clamp(looking.to.across + across, -1.15, 1.15);
   looking.to.up = clamp(looking.to.up + up, -.45, .4);
 }
-const glide = { from: null, done: 1 };  // from: the view you left
+// from: the view you left, with the point it was looking at (aim) if there was one
+const glide = { from: null, done: 1, seconds: 1 };
+const gentle = x => x * x * x * (x * (6 * x - 15) + 10);  // starts and stops more softly than smooth()
+const angles = turn => new THREE.Euler().setFromQuaternion(turn, 'YXZ');  // y: left/right, x: up/down
+const facing = (position, aim) => lookFrom(position.x, position.y, position.z, aim.x, aim.y, aim.z).turn;
+function turnBetween(from, to, t) {  // the head stays level all the way
+  const a = angles(from), b = angles(to);
+  const across = Math.atan2(Math.sin(b.y - a.y), Math.cos(b.y - a.y));  // the short way round
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(mix(a.x, b.x, t), a.y + across * t, 0, 'YXZ'));
+}
 
 function go(place) {
   if (place === spot) return;
   putBack();
   if (place === 'frames') cameFrom = spot;
-  glide.from = { position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
+  glide.from = { aim: glide.done === 1 ? spots[spot]().aim : null, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov,
                  near: scene.fog.near, far: scene.fog.far };
-  glide.done = calm ? 1 : 0;
   spot = place;
   if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
+  glide.done = calm ? 1 : 0;
+  glide.seconds = Math.min(3.6, 2.4 + .7 * camera.quaternion.angleTo(spots[spot]().turn));  // longer for a bigger turn
   describe();
 }
 
@@ -954,10 +964,13 @@ function moveCamera(dt) {
   for (const way of ['across', 'up']) looking[way] += (looking.to[way] - looking[way]) * settle;
   const view = spots[spot]();
   if (glide.done < 1) {
-    glide.done = Math.min(1, glide.done + dt / 2.4);
-    const t = smooth(glide.done), { from } = glide;
+    glide.done = Math.min(1, glide.done + dt / glide.seconds);
+    const t = gentle(glide.done), { from } = glide;
     view.position.lerpVectors(from.position, view.position, t);
-    view.turn.slerpQuaternions(from.turn, view.turn, t);
+    // Turn to where you're going first and keep it in the middle on the way. Going somewhere with nothing
+    // to look at (the armchair), keep your eyes on what you're leaving and turn away from it later.
+    if (view.aim) view.turn = turnBetween(from.turn, facing(view.position, view.aim), gentle(clamp(glide.done / .75)));
+    else view.turn = turnBetween(from.aim ? facing(view.position, from.aim) : from.turn, view.turn, gentle(clamp((glide.done - .25) / .75)));
     for (const each of ['view', 'near', 'far']) view[each] = mix(from[each], view[each], t);
   }
   camera.position.copy(view.position);

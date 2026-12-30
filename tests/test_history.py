@@ -1,6 +1,7 @@
 from SpotifyStreamingHistory import (
     first_plays,
     firstTimePlayed,
+    most_played_uris,
     readInStreams,
     topAlbum,
     topArtists,
@@ -36,12 +37,12 @@ def test_top_artists(fake_history):
     assert topArtists(artists, 2, plot=False) == [("Artist 1", 4), ("Artist 2", 2)]
 
 
-def test_top_songs_uses_latest_uri_and_skips_cover(fake_history):
+def test_top_songs_uses_most_played_uri_and_skips_cover(fake_history):
     _, song_pairs, _, _ = readInStreams("all")
     result, image = topSongs(song_pairs, 2, "all", sp=None, make_cover=False, plot=False)
     assert image is None
     # Song A was played 3 times; its newest URI wins
-    assert result[0] == (("Song A", "Artist 1", "spotify:track:a2"), 3)
+    assert result[0] == (("Song A", "Artist 1", "spotify:track:a"), 3)
     # Song C's latest stream has no URI, so the earlier one is kept
     assert result[1] == (("Song C", "Artist 2", "spotify:track:c"), 2)
 
@@ -103,3 +104,12 @@ def test_first_plays_limit_and_no_match(fake_history):
     assert len(first_plays("song", limit=2)) == 2
     assert first_plays("zzz") == []
     assert first_plays("   ") == []
+
+
+def test_the_version_played_most_decides_the_cover_not_the_last_one():
+    single, remix, album = ("Freeze", "Kygo", "single"), ("Freeze", "Kygo", "remix"), ("Freeze", "Kygo", "album")
+    pick = most_played_uris
+    assert pick([single, single, album, remix]) == {("Freeze", "Kygo"): "single"}
+    assert pick([single, album]) == {("Freeze", "Kygo"): "album"}  # a tie: the newest
+    assert pick([single, ("Freeze", "Kygo", None), ("Freeze", "Kygo", None)]) == {("Freeze", "Kygo"): "single"}
+    assert pick([("Local file", "Me", None)]) == {}

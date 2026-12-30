@@ -347,13 +347,15 @@ def readInStreams(year, ignore=None, only_artist=None):
     return streams, song_pairs, streams["artist"], album_pairs
 
 
-def _latest_uris(items):
-    """Map (name, artist) -> the most recent track URI seen for it (skipping missing ones)."""
-    uri_map = {}
-    for name, artist, uri in items:
-        if uri:
-            uri_map[(name, artist)] = uri
-    return uri_map
+def most_played_uris(items):
+    """Map (name, artist) -> the track URI played most for it, the newest in a tie (skipping missing
+    ones). A song or album often has several releases (single, album, remix), and this decides whose
+    cover is shown. `items` is (name, artist, uri) for every play, oldest first."""
+    plays = Counter(items)
+    last = {item: position for position, item in enumerate(items)}
+    # least played first, so the most played is what stays
+    return {(name, artist): uri for name, artist, uri in sorted(plays, key=lambda item: (plays[item], last[item]))
+            if isinstance(uri, str) and uri}
 
 
 def _bar_chart(rows, columns, x, title, xlabel):
@@ -386,7 +388,7 @@ def topSongs(songs, range, year, sp, make_cover=True, plot=True):
     make_cover=False skips downloading the covers (the image is only needed for a playlist
     cover), which saves most of the time when you just want the list.
     """
-    uri_map = _latest_uris(songs)
+    uri_map = most_played_uris(songs)
     top_list = Counter((song, artist) for song, artist, _ in songs).most_common(range)
     result = [((song, artist, uri_map.get((song, artist))), count) for (song, artist), count in top_list]
 
@@ -411,7 +413,7 @@ def topSongs(songs, range, year, sp, make_cover=True, plot=True):
 
 def topAlbum(albums, range, sp, plot=True):
     """Top albums by stream count. Returns [((album, artist, a track uri), count), ...]."""
-    uri_map = _latest_uris(albums)
+    uri_map = most_played_uris(albums)
     top_list = Counter((album, artist) for album, artist, _ in albums).most_common(range)
 
     print("---- Top Albums ----")

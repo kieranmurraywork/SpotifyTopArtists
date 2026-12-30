@@ -27,7 +27,7 @@ def test_first_play_is_the_uk_date():
 
 
 def test_only_unsaved_covers_are_looked_up(fake_history, monkeypatch):
-    saved = {"spotify:track:a2": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
+    saved = {"spotify:track:a": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
     monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})
     asked = []
 
@@ -58,8 +58,8 @@ def test_songs_box_matches_the_dashboard_and_plays_the_song(fake_history):
     top = dashboard_stats.top_items(fake_history, "songs", "all", 50)
     assert [(r["title"], r["artist"], r["plays"]) for r in records] == [
         (item["title"], item["subtitle"], item["count"]) for item in top]
-    assert records[0]["uri"] == "spotify:track:a2"  # the newest one, like the dashboard
-    assert records[0]["link"] == "https://open.spotify.com/track/a2"
+    assert records[0]["uri"] == "spotify:track:a"  # the most played one, like the dashboard
+    assert records[0]["link"] == "https://open.spotify.com/track/a"
     assert records[0]["first_played"] == "1 May 2023"
 
 
@@ -134,7 +134,7 @@ def test_achievements_of_one_year_match_the_dashboard(fake_history):
 
 
 def test_achievements_ask_spotify_only_for_unsaved_pictures(fake_history, monkeypatch):
-    saved = {"spotify:track:a2": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
+    saved = {"spotify:track:a": {"cover": "x.jpg", "album_uri": "spotify:album:x"}}
     monkeypatch.setattr(spotify_lookup, "_cache", {"tracks": saved, "artists": {}})
     asked = []
 

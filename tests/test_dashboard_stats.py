@@ -17,10 +17,10 @@ def test_top_items_match_form_counting(fake_history):
     assert artists == [{"title": "Artist 1", "subtitle": None, "count": 3, "uri": None}]
     songs = dashboard_stats.top_items(fake_history, "songs", 2023)
     assert [(s["title"], s["count"]) for s in songs] == [("Song A", 2), ("Song B", 1)]
-    # the same song by the same artist under a changed uri is one song; latest uri wins
+    # the same song by the same artist under a changed uri is one song; the most played uri wins
     songs = dashboard_stats.top_items(fake_history, "songs", "all")
     assert songs[0] == {"title": "Song A", "subtitle": "Artist 1", "count": 3,
-                        "uri": "spotify:track:a2"}
+                        "uri": "spotify:track:a"}
     albums = dashboard_stats.top_items(fake_history, "albums", "all")
     assert (albums[0]["title"], albums[0]["subtitle"], albums[0]["count"]) == ("Album X", "Artist 1", 4)
 

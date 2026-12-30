@@ -46,22 +46,12 @@ def headline(history, year):
     return {"streams": stats["streams"], "hours": stats["hours"], "artists": stats["artists"]}
 
 
-def _latest_uri_map(history, column, artists):
-    """{(name, artist): the most recent track uri} (skipping missing uris), like topSongs.
-    `column` is "song" or "album"."""
-    uri_map = {}
-    for name, artist, uri in zip(history[column], artists, history["uri"]):
-        if isinstance(uri, str) and uri:
-            uri_map[(name, artist)] = uri
-    return uri_map
-
-
 def top_items(history, kind, year, n=5):
     """The top n of "artists", "songs" or "albums" for the year, counted exactly like the
     top-list form (topArtists/topSongs/topAlbum): artists by name, songs by (song, artist),
     albums by (album, artist). Ties keep the order each item first appeared (oldest first),
-    as the form does. Returns [{"title", "subtitle", "count", "uri"}], uri = the most
-    recent track uri seen for it (None for artists or when there is none)."""
+    as the form does. Returns [{"title", "subtitle", "count", "uri"}], uri = the
+    track uri played most for it in that time (None for artists or when there is none)."""
     data = year_slice(history, year)
     if kind == "artists":
         counts = Counter(data["artist"].tolist()).most_common(n)
@@ -71,7 +61,7 @@ def top_items(history, kind, year, n=5):
     # a renamed song or album has one artist to be listed under, whoever each play was credited to
     listed_under = {"songs": SpotifyStreamingHistory.song_artist, "albums": SpotifyStreamingHistory.album_artist}
     artists = listed_under[kind](data).tolist()
-    uri_map = _latest_uri_map(data, column, artists)
+    uri_map = SpotifyStreamingHistory.most_played_uris(list(zip(data[column].tolist(), artists, data["uri"].tolist())))
     counts = Counter(zip(data[column].tolist(), artists)).most_common(n)
     return [{"title": title, "subtitle": artist, "count": count, "uri": uri_map.get((title, artist))}
             for (title, artist), count in counts]

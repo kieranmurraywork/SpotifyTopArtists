@@ -130,11 +130,12 @@ def _count_plays(releases, types):
     return plays
 
 
-def top_albums(history, year, n, look_up=missing_covers.look_up):
+def top_albums(history, year, n, look_up=missing_covers.look_up, least=1):
     """(the top n albums, as top_items gives them, and the plays they were counted from). A single's
     plays count towards its album, and singles are left out: only albums, EPs and compilations are
     listed. One whose type isn't known (no Spotify, a local file) stays, with its own plays.
-    Spotify is asked for the types the list needs and that aren't saved yet."""
+    Spotify is asked for the types the list needs and that aren't saved yet. n None: all of them (up to
+    the first 1000 names); least: only those with this many plays."""
     releases = _read(history)
     learnt = {}
     while True:
@@ -142,7 +143,7 @@ def top_albums(history, year, n, look_up=missing_covers.look_up):
         plays = _count_plays(releases, types)
         types, known = dict(types), len(learnt)
         kept = []
-        items = dashboard_stats.top_items(plays, "albums", year, 1000)
+        items = [item for item in dashboard_stats.top_items(plays, "albums", year, 1000) if item["count"] >= least]
         for start in range(0, len(items), spotify_lookup.TRACKS_PER_REQUEST):
             batch = [(item, releases.tracks.get(releases.number[(item["title"], item["subtitle"])], []))
                      for item in items[start:start + spotify_lookup.TRACKS_PER_REQUEST]]
@@ -158,7 +159,7 @@ def top_albums(history, year, n, look_up=missing_covers.look_up):
                 if _kind(tracks, types) != "single":
                     own = next((uri for uri in tracks if not _is_short(types.get(uri))), None)
                     kept.append(item | {"uri": item["uri"] or own})
-            if len(kept) >= n:
+            if n is not None and len(kept) >= n:
                 break
         if len(learnt) == known:
             return kept[:n], plays

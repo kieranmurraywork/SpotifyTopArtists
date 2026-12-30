@@ -6,14 +6,17 @@ comes with NiceGUI, so there is nothing extra to install.
 """
 import re
 from pathlib import Path
+from typing import Literal
 
 import nicegui
 import pandas as pd
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 
+import cabinet
 import dashboard_stats
 import missing_covers
+import periods
 import room_login
 import room_playlists
 import spotify_lookup
@@ -45,24 +48,43 @@ def box_records(history, kind, n=None, year="all", look_up=missing_covers.look_u
     saved yet; without Spotify covers stay None."""
     if history.empty:
         return []
-    size, column, listed_under = BOXES[kind]
+    size = BOXES[kind][0]
     if kind == "albums":
         items, plays = top_albums(history, year, n or size, look_up)
     else:
         items, plays = dashboard_stats.top_items(history, kind, year, n or size), history
+    return _records(items, plays, kind, look_up)
+
+
+def _records(items, plays, kind, look_up):
+    """These top_items of "albums" or "songs" as records. plays: the streams that count, for the first play."""
+    _, column, listed_under = BOXES[kind]
     uris = [item["uri"] for item in items if item["uri"]]
     covers = spotify_lookup.cached_track_covers(uris)
     missing = [uri for uri in uris if uri not in covers]
     if missing:
         covers.update(look_up("tracks", missing) or {})
     playable = spotify_lookup.cached_album_uris(uris) if kind == "albums" else {uri: uri for uri in uris}
-    first = _first_plays(plays, items, column, listed_under)
+    first = _first_plays(plays, items, column, listed_under) if items else {}
     return [{"rank": rank, "title": item["title"], "artist": item["subtitle"], "plays": item["count"],
              "first_played": first[(item["title"], item["subtitle"])],
              "cover": covers.get(item["uri"]),
              "link": spotify_lookup.uri_to_link(playable[item["uri"]]) if item["uri"] in playable else None,
              "uri": playable.get(item["uri"])}
             for rank, item in enumerate(items, start=1)]
+
+
+def cabinet_records(history, door, today, look_up=missing_covers.look_up):
+    """What is behind a door of the cabinet, as box_records: "forgotten" (albums, plus "last_played") or
+    "today" (songs, plus "year" and "streams"; "plays" are that day's)."""
+    if door == "forgotten":
+        items, plays = cabinet.forgotten(history, today, look_up=look_up)
+        records = _records(items, plays, "albums", look_up)
+    else:
+        items = cabinet.on_this_day(history, today)
+        records = _records(items, history, "songs", look_up)
+    extra = ("last_played",) if door == "forgotten" else ("year", "streams")
+    return [record | {name: item[name] for name in extra} for record, item in zip(records, items, strict=True)]
 
 
 def years(history):
@@ -158,6 +180,12 @@ def attach(app):
         if found is None:
             raise HTTPException(404, "No streams that year.")
         return found
+
+    @app.get("/room/cabinet.json")
+    def room_cabinet(door: Literal["forgotten", "today"]):
+        today = periods.uk_today()
+        records = cabinet_records(SpotifyStreamingHistory.load_history(), door, today) if SpotifyStreamingHistory.has_history() else []
+        return {"day": today.isoformat(), "records": records}
 
     @app.get("/room/tracks.json")
     def room_tracks(album: str):

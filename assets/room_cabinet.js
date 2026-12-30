@@ -4,7 +4,7 @@ const WIDE = 3.95, TOP = -.5, DEEP = 4.4, SHELF = -5.2, THICK = .16;
 export const CABINET = { deep: DEEP, middle: bay => (bay - 1.5) * WIDE, bays: 4, shelf: SHELF };
 
 // Returns { group (put it at the front of the unit), bays: a group for each to put things in (y 0: its shelf, z 0: its
-// middle), open(bay): how far, 0 to 1, move(dt, bay (or -1: all shut), calm), hit(object): { bay, leaf: is it the door } or null }
+// middle), open(bay): how far, 0 to 1, move(dt, wanted(bay): should it be open, calm), hit(object): { bay, leaf: is it the door } or null }
 export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
   const group = new THREE.Group(), high = TOP - floor, across = WIDE * 4;
   scene.add(group);
@@ -66,7 +66,7 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
 
   // ---------- what is on and under the shelves ----------
   const solid = (color, map = null) => new THREE.MeshLambertMaterial({ color, map });
-  const pale = wood('#a8713f', '#4d2c12'), worn = wood('#6a3c1c', '#2a1206');
+  const worn = wood('#6a3c1c', '#2a1206');
   const covers = [0x7a2f22, 0x2d4a55, 0xb08a4a, 0x45532f, 0x51304a, 0x8a5a30, 0x26364e, 0x9a8f7a];
   // under them: old sleeves lying flat, books, a folded blanket
   const low = floor + .15 - SHELF;
@@ -78,17 +78,7 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
     tin.position.set(x, low + size * .75, z);
     bays[3].add(tin);
   }
-  // the first two doors: a crate of 12" records and a box of 7" ones; the others: a card catalogue and a fuse box
-  const crate = (parent, size, many) => {
-    const w = 3.4 * size, d = 2.9 * size, slat = .7 * size, t = .1;
-    for (const y of [.4, 1.2]) {
-      for (const z of [-1, 1]) add(w, slat, t, 0, y * size, z * d / 2, solid(0xffffff, pale), parent);
-      for (const x of [-1, 1]) add(t, slat, d, x * w / 2, y * size, 0, solid(0xffffff, pale), parent);
-    }
-    for (let i = 0; i < many; i++) add(3.05 * size, 3.05 * size, .045, (Math.random() - .5) * .05, 1.6 * size, d * (.42 - .84 * i / many), solid(covers[(i * 3 + 1) % 8]), parent).rotation.x = -.12;
-  };
-  crate(bays[0], 1, 18);
-  crate(bays[1], .62, 13);
+  // behind the first two doors are boxes of records (room.js); the others: a card catalogue and a fuse box
   const drawer = drawn(256, 128, (c, w, h) => {
     c.fillStyle = '#7a4522'; c.fillRect(0, 0, w, h);
     c.strokeStyle = '#3a1a0a'; c.lineWidth = 8; c.strokeRect(4, 4, w - 8, h - 8);
@@ -110,10 +100,10 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
   return {
     group, bays, seen,
     open: bay => gentle(doors[bay].open),
-    move(dt, bay, calm) {
+    move(dt, wanted, calm) {
       let lit = 0;
       doors.forEach((door, i) => {
-        const to = i === bay ? 1 : 0;
+        const to = wanted(i) ? 1 : 0;
         if (door.open !== to) {
           door.open = calm ? to : Math.min(1, Math.max(0, door.open + Math.sign(to - door.open) * dt / 1.1));
           door.hinge.rotation.y = door.way * gentle(door.open) * 1.85;

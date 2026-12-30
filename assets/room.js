@@ -97,11 +97,14 @@ const backCover = record => drawn(BACK, BACK, (c, w, h) => {
   let y = write(c, record.title, edge, 60, inner, 56, 700, 2);
   c.globalAlpha = .75; y = write(c, record.artist, edge, y + 4, inner, 36, 400, 1) + 26;
   line(y); y += 24;
-  for (const [column, value, label] of [[0, `Number ${record.rank}`, record.year === 'all' ? `in your all-time top ${record.box.kind}` : `in your top ${record.box.kind} of ${record.year}`],
-                                        [1, plays(record), record.year === 'all' ? 'since you first heard it' : `in ${record.year}`],
-                                        [2, record.first_played, 'first played']]) {
+  const facts = record.box.facts?.(record) ?? [[0, `Number ${record.rank}`, record.year === 'all' ? `in your all-time top ${record.box.kind}` : `in your top ${record.box.kind} of ${record.year}`],
+                                              [1, plays(record), record.year === 'all' ? 'since you first heard it' : `in ${record.year}`],
+                                              [2, record.first_played, 'first played']];
+  for (const [column, value, label] of facts) {
     const x = edge + column * inner / 3;
-    c.globalAlpha = 1; write(c, value, x, y, inner / 3 - 24, 32, 650, 1);
+    let size = 32;  // smaller if it has to be, so a long date isn't cut short
+    for (; size > 20; size--) { c.font = `650 ${size}px system-ui, sans-serif`; if (c.measureText(value).width <= inner / 3 - 24) break; }
+    c.globalAlpha = 1; write(c, value, x, y + (32 - size), inner / 3 - 24, size, 650, 1);
     c.globalAlpha = .6; write(c, label, x, y + 42, inner / 3 - 24, 22, 400, 1);
   }
   y += 92; line(y); y += 22;
@@ -273,8 +276,25 @@ const newBox = (kind, slots, scale, name) => ({ kind, slots, scale, name, record
                                                 group: new THREE.Group(), goal: new THREE.Vector3(), front: 0, sign: null,
                                                 stock: 0, next: null });  // stock: 1 full, 0 sunk out of sight; next: what to fill it with
 const albums = newBox('albums', 25, 1, 'ALBUMS'), songs = newBox('songs', 50, .58, 'SONGS');
-const boxes = [albums, songs];
-let active = albums;
+const shelf = [albums, songs];  // the ones on the unit, which follow the year
+// The ones in the cabinet, each behind its own door (bay). They are stocked when it is opened, and don't follow the year.
+// says: the line under the title; facts: what stands on the back of a sleeve; empty: what to say with nothing in it
+const forgotten = Object.assign(newBox('forgotten', 25, .95, 'FORGOTTEN'), {
+  bay: 0, door: 'forgotten', heading: 'Records you have forgotten', empty: 'Nothing here: you have played all your favourites this year',
+  says: record => `${record.artist} · ${plays(record)}, last played ${record.last_played}`,
+  facts: record => [[0, plays(record), 'since you first heard it'], [1, record.last_played, 'last played'], [2, record.first_played, 'first played']],
+});
+const today = Object.assign(newBox('today', 16, .7, 'ON THIS DAY'), {
+  bay: 1, door: 'today', heading: 'On this day', empty: 'No plays on this date in other years',
+  says: record => `${record.artist} · ${dayOf(record)} · ${times(record)} that day, of ${count(record.streams, 'stream')}`,
+  facts: record => [[0, dayOf(record), 'your song of the day'], [1, times(record), 'that day'], [2, record.first_played, 'first played']],
+});
+const times = record => (record.plays === 1 ? 'once' : `${record.plays.toLocaleString('en-GB')} times`);
+const dayOf = record => `${new Date(`${today.day}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} ${record.year}`;
+const hidden = [forgotten, today], boxes = [...shelf, ...hidden];
+let onShelf = albums, active = albums;  // the box you are using; onShelf: the one to come back to from the cabinet
+// Whether there are records in front of you to flick through
+const browsing = () => spot === 'records' || spot === 'cabinet' && active.bay === bay;
 let records = [];  // everything: both boxes, and a record still out from a year we turned away from (`gone`)
 let year = 'all';
 
@@ -283,8 +303,8 @@ function paintSign(which) {
   which.sign.map = drawn(1024, 256, (c, w, h) => {
     c.fillStyle = '#2a1406'; c.globalAlpha = .82; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = '800 150px "Arial Narrow", Impact, sans-serif';
-    const words = `TOP ${which.records.length} ${which.name}`;
-    c.fillText(year === 'all' ? words : `${words} ${year}`, w / 2, h / 2, w - 60);
+    const words = which.door ? which.name : `TOP ${which.records.length} ${which.name}`;
+    c.fillText(year === 'all' || which.door ? words : `${words} ${year}`, w / 2, h / 2, w - 60);
   });
   which.sign.opacity = 1;
   which.sign.needsUpdate = true;
@@ -319,7 +339,7 @@ sleeveShape.clearGroups();  // three things to draw per sleeve instead of six: i
 sleeveShape.addGroup(0, 24, 0); sleeveShape.addGroup(24, 6, 1); sleeveShape.addGroup(30, 6, 2);
 
 function buildRecord(data, index, home) {
-  const record = { ...data, index, box: home, single: home === songs, color: new THREE.Color(0x5a3a26), light: SOFT_WHITE,
+  const record = { ...data, index, box: home, single: home === songs || home === today, color: new THREE.Color(0x5a3a26), light: SOFT_WHITE,
                    held: 0, heldWanted: false, deck: 0, deckWanted: false, flipped: false, turn: 0 };
   const edge = new THREE.MeshLambertMaterial({ color: record.color });
   const front = new THREE.MeshLambertMaterial({ emissive: 0xffffff, emissiveIntensity: 0 });
@@ -399,13 +419,13 @@ function restock(which) {
 
 // Covers and links Spotify has only just given us, for records already in a box or about to be
 function fillIn(lists) {
-  for (const which of boxes) {  // some were singles after all: put the right records in the box
+  for (const which of shelf) {  // some were singles after all: put the right records in the box
     const here = which.next ?? which.records, right = lists[which.kind];
     if (here.length !== right.length || here.some((record, i) => record.title !== right[i].title || record.artist !== right[i].artist)) {
       which.next = right.map(data => ({ ...data, year }));
     }
   }
-  for (const which of boxes) for (const data of lists[which.kind]) {
+  for (const which of shelf) for (const data of lists[which.kind]) {
     const waiting = which.next?.find(other => other.rank === data.rank);
     if (waiting) { Object.assign(waiting, data); continue; }
     const record = which.records.find(other => other.title === data.title && other.artist === data.artist);
@@ -415,6 +435,24 @@ function fillIn(lists) {
     if (fresh) loadCover(record);
   }
   if (current()) describe();
+}
+
+// Fill the box behind a door, the first time and again on another day
+async function stockCabinet(which) {
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+  if (which.day === day || which.asking) return;
+  which.asking = true;
+  try {
+    const response = await fetch(`/room/cabinet.json?door=${which.door}`);
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    const { day: of, records: found } = await response.json();
+    Object.assign(which, { day: of, next: found, stock: 0 });
+  } catch (error) {
+    console.warn(error);
+    notice("Couldn't look in the cabinet. Check the app is still running.");
+  }
+  which.asking = false;
+  describe();
 }
 
 let turnedTo = 0;  // goes up with every change of year, so only the last one counts
@@ -435,7 +473,7 @@ async function turnTo(wanted) {
     year = wanted;
     hangFrames(wanted).catch(console.warn);
     putBack();
-    for (const which of boxes) which.next = lists[which.kind].map(data => ({ ...data, year: wanted }));
+    for (const which of shelf) which.next = lists[which.kind].map(data => ({ ...data, year: wanted }));
     if (lists.complete) return lists;
     ask('').then(full => { if (mine === turnedTo) fillIn(full); }).catch(console.warn);  // plain covers until then
     return lists;
@@ -631,25 +669,30 @@ function describe() {
   // (Spotify tells us the song a moment after it starts; until then, and whenever it is quiet, the strip is dark)
   const singing = jukebox.playing && player.playing && player.song;
   jukebox.light(singing ? `Now Playing: ${[player.artist, player.song].filter(Boolean).join(' - ')}` : '');
+  const here = spot === 'cabinet' && hidden.find(which => which.bay === bay);
+  active = here && here.records.length ? here : onShelf;
   if (!current()) return;
   document.body.dataset.spot = spot;
+  document.body.classList.toggle('browsing', browsing());
   $('place').value = $('place').querySelector(`[value=${spot}]`) ? spot : 'bar';  // at the bar, which only the way round goes to, and in the cabinet, which is a secret, that is "Go to…"
   const record = current(), hand = inHand(), playing = onDeck();
   describeJukebox();
-  if (PLACES[spot]) message(...PLACES[spot]);
+  if (here) message(...(active === here ? [record.title, here.says(record) + (record === playing ? ' · on the turntable' : '')]
+    : [here.heading, here.day && !here.next ? here.empty : '']));
+  else if (PLACES[spot]) message(...PLACES[spot]);
   else if (spot === 'records') message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
   $('previous').disabled = record.index === 0;
   $('next').disabled = record.index === active.records.length - 1;
-  for (const { kind } of boxes) $(kind).setAttribute('aria-pressed', kind === active.kind);
+  for (const { kind } of shelf) $(kind).setAttribute('aria-pressed', kind === active.kind);
   $('pull').textContent = hand ? 'Put back' : record === playing ? 'Take off' : 'Pull out';
   $('play').hidden = $('flip').hidden = !hand;
   $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
   $('hint').textContent = spot === 'door' ? `Click the records to walk over to them, or the armchair to sit down.${frames ? ' Your awards are by the bar.' : ''} The jukebox in the far corner has your playlists.`
-    : spot === 'jukebox' ? (jukebox.current ? 'Scroll, drag or use the arrow keys to flick through your playlists. Click the one in the middle to play it.' : '') : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
+    : spot === 'jukebox' ? (jukebox.current ? 'Scroll, drag or use the arrow keys to flick through your playlists. Click the one in the middle to play it.' : '') : !browsing() ? '' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
-    : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
+    : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : here ? 'Scroll, drag or use the up and down arrow keys to flick. Click a record to pull it out, another door to open that one, or outside to go back up.' : FLICK_HINT;
   $('deck').hidden = !playing && !jukebox.playing;
   $('take-off').textContent = playing ? 'Take off' : 'Stop';
   if (!playing && jukebox.playing) {
@@ -677,10 +720,10 @@ function goTo(index) {
 const step = by => goTo(Math.round(active.target) + by);
 
 function use(which) {  // turn to the other box
-  if (which === active || !which.records.length) return;
+  if (which === active || which.door || !which.records.length) return;
   active.target = Math.round(active.target);
   putBack();
-  active = which;
+  active = onShelf = which;
   resize();  // on a narrow screen the boxes swap places
   describe();
 }
@@ -748,7 +791,7 @@ function putOn(from = 0) {  // the record in your hands goes on; one already the
   record.flipped = false;
   record.from = from;
   player.cue(record.tracks, from);
-  describe();
+  if (spot === 'cabinet') go('records'); else describe();  // up with it, to see it go on
 }
 
 function takeOff() {
@@ -796,9 +839,10 @@ function place(record) {
   home.set(0, SLEEVE / 2 + lift, 0).applyQuaternion(homeTurn);
   home.y += .1; home.z += front - record.index * SPACING;
   home.multiplyScalar(scale).add(group.position);
-  home.y -= 4.4 * scale * (record.gone ? 1 : 1 - smooth(record.box.stock));  // sunk under the bar while restocking
+  if (!record.box.door) home.y -= 4.4 * scale * (record.gone ? 1 : 1 - smooth(record.box.stock));  // sunk under the bar while restocking
 
   const { pivot, sleeve } = record;
+  pivot.visible = !record.box.door || record.box.shown || record.held > 0 || record.deck > 0;
   pivot.position.copy(home); pivot.quaternion.copy(homeTurn); pivot.scale.setScalar(scale);
   if (record.held > 0) {  // up out of the crate first, then towards you
     const t = smooth(record.held);
@@ -816,6 +860,7 @@ function place(record) {
     landing.copy(shown.position).y += SLEEVE * scale / 2;
     above.copy(pivot.position).lerp(landing, .5 * record.held);
     above.y += mix(4.5, .8, record.held);
+    if (record.box.door) above.set(mix(home.x, landing.x, .5), 1.5, cabinet.group.position.z + 4.5);  // round the front of the unit, not through its top
     pivot.position.multiplyScalar((1 - there) ** 2)
       .addScaledVector(above, 2 * there * (1 - there)).addScaledVector(landing, there * there);
     pivot.quaternion.slerp(shown.turn, there);
@@ -946,7 +991,7 @@ const spots = {
   cabinet() {
     const { x, z } = cabinet.group.position, at = x + CABINET.middle(bay), view = 38, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), drift = calm ? 0 : 1;
     const back = Math.max(7.6 / tan, 5 / (tan * camera.aspect)), down = -3.5 - back * tan * .08;  // clear of the words
-    return { ...lookFrom(at + sway.x * .5 * drift, -2.2 - sway.y * .3 * drift, z + back, at, down, z - 1.5), view, near: back + 16, far: back + 70 };
+    return { ...lookFrom(at + sway.x * .5 * drift, -1 - sway.y * .3 * drift, z + back, at, down, z - 1.5), view, near: back + 16, far: back + 70 };
   },
   cat() {
     const { x, y, z } = CAT, view = 34, tan = 2 * Math.tan(THREE.MathUtils.degToRad(view / 2)), drift = calm ? 0 : 1;
@@ -989,6 +1034,7 @@ function turnBetween(from, to, t) {  // the head stays level all the way
 function go(place) {
   if (place === spot) return;
   putBack();
+  if (place === 'cabinet') look(bay);
   if (SIDE_TRIPS.includes(place) && !SIDE_TRIPS.includes(spot)) cameFrom = spot;
   if (place === 'jukebox' && !jukebox.playlists.length) fillJukebox();
   const aim = glide.done === 1 ? spots[spot]().aim : null;
@@ -999,8 +1045,14 @@ function go(place) {
   describe();
 }
 // Open a door of the cabinet and go to it, from anywhere or from another door
+function look(which) {
+  const inside = hidden.find(each => each.bay === which);
+  if (inside) stockCabinet(inside);
+}
 function goToBay(which) {
   if (spot === 'cabinet' && which !== bay) {
+    putBack();
+    look(which);
     const { aim } = spots.cabinet();
     bay = which;
     startGlide(1.3, aim);
@@ -1226,8 +1278,8 @@ function resize() {
     incense[0].group.position.set(2.5, 0, -2.9);
     distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
     focus.set(0, -.1, 1);
-    albums.goal.set(active === albums ? 0 : -4.7, 0, 0);
-    songs.goal.set(active === songs ? 0 : 4.7, 0, .8);
+    albums.goal.set(onShelf === albums ? 0 : -4.7, 0, 0);
+    songs.goal.set(onShelf === songs ? 0 : 4.7, 0, .8);
     deck.position.set(0, 0, 4.3);
     shown.position.set(0, 1.5, WALL_Z + .75);
     stand.position.set(0, 1.25, WALL_Z + .5);
@@ -1239,6 +1291,10 @@ function resize() {
   sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
   const front = sideboard.scale.z * .96, rest = (front - CABINET.deep) / sideboard.scale.z;
   cabinet.group.position.set(UNIT.x, 0, ROOM.left + front);
+  for (const which of hidden) {
+    which.goal.copy(cabinet.group.position).add(cabinet.bays[which.bay].position);
+    which.group.position.copy(which.goal);
+  }
   sideboard.behind.scale.z = rest;
   sideboard.behind.position.z = rest / 2;
   const seen = 2 * tan * HELD_DISTANCE;                             // height in view where a record is held
@@ -1278,6 +1334,10 @@ function frame(now) {
   before = now;
   const ease = 1 - Math.exp(-(calm ? 40 : 11) * dt);
   let moving = advance(dt) || !shadowsDrawn;
+  for (const which of hidden) {
+    const shown = cabinet.open(which.bay) > 0;
+    if (which.shown !== shown) { which.shown = which.group.visible = shown; moving = true; }
+  }
   for (const which of boxes) {
     if (which.position !== which.target) {
       moving = true;
@@ -1298,7 +1358,9 @@ function frame(now) {
   chatter.music(Boolean(onDeck() || jukebox.playing) && !player.ended);
   chatter.rain(outside.raining, spot === 'window');
   moveCamera(dt);
-  cabinet.move(dt, spot === 'cabinet' && (glide.done > .3 || cabinet.open(bay) > 0) ? bay : -1, calm);
+  // open: the one you are at, and one a record is on its way out of or back to
+  cabinet.move(dt, which => spot === 'cabinet' && which === bay && (glide.done > .3 || cabinet.open(bay) > 0)
+    || records.some(({ box: from, held: out, deck: trip }) => from.bay === which && (out > 0 || trip > 0 && trip < 1)), calm);
   globe.move(dt, pouring && spot === 'globe' && glide.done > .45, calm);
   cat.move(dt, camera, calm);
   const { title } = outside;
@@ -1333,7 +1395,7 @@ const DOORED = ['door', 'chair', 'globe', 'cabinet'];  // where the cabinet's do
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, ...cat.touch, sideboard, ...cabinet.seen, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([...(TOUCHY.includes(spot) && !inHand() ? switches.shapes : []), deck, calendar.group, outside.group, globe.group, ...cat.touch, sideboard, ...cabinet.seen, jukebox.group, ...(spot === 'door' ? [armchair.chair] : []), ...(frames ? [frames.group] : []), ...boxes.filter(({ door, shown }) => !door || shown).map(({ group }) => group), ...records.filter(({ pivot }) => pivot.visible).map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
@@ -1342,7 +1404,7 @@ function pick(event) {
   while (top.parent && top.parent !== scene) top = top.parent;
   if (top === cabinet.group && DOORED.includes(spot)) return cabinet.hit(hit) ?? {};
   if (spot === 'jukebox' && top === jukebox.group) return { playlist: jukebox.hit(hit) };
-  if (spot !== 'records') return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : top === outside.group ? 'window' : top === globe.group ? 'globe' : top === cat.group ? 'cat' : 'records' };
+  if (!browsing()) return { place: top === jukebox.group ? 'jukebox' : top === armchair.chair ? 'chair' : top === frames?.group ? 'frames' : top === outside.group ? 'window' : top === globe.group ? 'globe' : top === cat.group ? 'cat' : 'records' };
   if ([sideboard, cabinet.group, jukebox.group, outside.group, globe.group, cat.group].includes(top)) return {};
   if (top === deck) return { deck: true };
   if (top === calendar.group) return { year: calendar.hit(hit, first.uv), calendar: true };
@@ -1359,7 +1421,8 @@ function pick(event) {
 
 function listen() {
   let drag = null, wheelRest = 0;
-  const flicking = () => spot === 'records' && !inHand(), flippingLists = () => spot === 'jukebox' && jukebox.playlists.length > 0;
+  const flicking = () => browsing() && !inHand(), flippingLists = () => spot === 'jukebox' && jukebox.playlists.length > 0;
+  const cabinetPointer = under => (inHand() ? (inHand().flipped && under.track >= 0 ? 'pointer' : '') : under.record || under.box ? '' : under.bay >= 0 && under.bay !== bay ? 'pointer' : 'default');
   const reach = e => { const { box: under } = pick(e); if (under && !inHand()) use(under); };  // flick the box you're pointing at
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -1368,7 +1431,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat', 'cabinet'].includes(spot) || pick(e).place === 'cat') || pick(e).bay >= 0 && (pick(e).bay !== bay || spot !== 'cabinet') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'cabinet' && browsing() ? cabinetPointer(pick(e)) : spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat', 'cabinet'].includes(spot) || pick(e).place === 'cat') || pick(e).bay >= 0 && (pick(e).bay !== bay || spot !== 'cabinet') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1398,12 +1461,15 @@ function listen() {
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (clicked.switch) { switches.toggle(clicked.switch); return; }
-    if (clicked.bay !== undefined && !(spot === 'cabinet' && clicked.leaf && clicked.bay === bay)) { goToBay(clicked.bay); return; }
-    if (clicked.place === 'cat') { if (spot === 'cat') cat.wake(); else go('cat'); return; }
-    if (spot === 'globe') { if (clicked.place === 'globe') { pouring = !pouring; describe(); } else go(cameFrom); return; }
-    if (['frames', 'window', 'cat', 'cabinet'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
-    if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
-    if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
+    const rummaging = spot === 'cabinet' && browsing() && (hand || clicked.record || clicked.box);
+    if (!rummaging) {
+      if (clicked.bay !== undefined && !(spot === 'cabinet' && clicked.leaf && clicked.bay === bay)) { goToBay(clicked.bay); return; }
+      if (clicked.place === 'cat') { if (spot === 'cat') cat.wake(); else go('cat'); return; }
+      if (spot === 'globe') { if (clicked.place === 'globe') { pouring = !pouring; describe(); } else go(cameFrom); return; }
+      if (['frames', 'window', 'cat', 'cabinet'].includes(spot)) { if (clicked.place !== spot) go(cameFrom); return; }
+      if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
+      if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
+    }
     if (clicked.calendar && !hand) { if (clicked.year && clicked.year !== $('year').value) turnTo(clicked.year); }
     else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
@@ -1438,7 +1504,7 @@ function listen() {
     const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox', 6: 'window', 7: 'globe', 8: 'cat' }[e.key];
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
-    if (SIDE_TRIPS.includes(spot) && e.key === 'Escape') { go(cameFrom); return; }
+    if (SIDE_TRIPS.includes(spot) && e.key === 'Escape' && !inHand()) { go(cameFrom); return; }
     if (e.key === 'c') { goToBay(spot === 'cabinet' ? (bay + 1) % CABINET.bays : 0); return; }
     if (spot === 'cabinet' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); goToBay(clamp(bay + (e.key === 'ArrowRight' ? 1 : -1), 0, CABINET.bays - 1)); return; }
     if (spot === 'cat' && !onButton && ['Enter', ' '].includes(e.key)) { e.preventDefault(); cat.wake(); return; }
@@ -1458,12 +1524,12 @@ function listen() {
       if (/^(Arrow|Home|End)/.test(e.key) || (!onButton && ['Enter', ' '].includes(e.key))) { e.preventDefault(); go('records'); }
       return;
     }
-    if (spot !== 'records' && !['p', 't'].includes(e.key)) return;
+    if (!browsing() && !['p', 't'].includes(e.key) || spot === 'cabinet' && ['b', '[', ']'].includes(e.key)) return;
     if (['ArrowRight', 'ArrowDown'].includes(e.key)) step(1);
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
     else if (e.key === 'Home') goTo(0);
     else if (e.key === 'End') goTo(active.records.length - 1);
-    else if (e.key === 'b') use(active === albums ? songs : albums);
+    else if (e.key === 'b') use(onShelf === albums ? songs : albums);
     else if (e.key === 'Escape') { if (inHand()) pull(); }
     else if (e.key === '[') turnBy(-1);
     else if (e.key === ']') turnBy(1);
@@ -1474,7 +1540,7 @@ function listen() {
     else return;
     e.preventDefault();
   });
-  for (const which of boxes) $(which.kind).onclick = () => use(which);
+  for (const which of shelf) $(which.kind).onclick = () => use(which);
   $('place').onchange = () => {
     if (!$('place').matches(':focus-visible')) $('place').blur();  // clicked, not chosen from the keyboard: don't leave the keyboard on it
     go($('place').value);

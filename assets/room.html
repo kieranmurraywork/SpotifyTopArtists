@@ -18,7 +18,7 @@
   #place { position: fixed; top: 16px; left: 160px; }
   #to-door { position: fixed; bottom: 18px; left: 16px; }
   body[data-spot=door] #to-door { display: none; }
-  body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
+  body:not([data-spot=records]) #boxes, body:not(.browsing) #controls { display: none; }
   body:not([data-spot=jukebox]) #juke { display: none; }
   body:not([data-spot=window]) #view { display: none; }
   #view :is([value=city], [value=clear]) { margin-left: 14px; }

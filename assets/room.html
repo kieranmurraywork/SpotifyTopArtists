@@ -20,7 +20,7 @@
   body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
   body:not([data-spot=jukebox]) #juke { display: none; }
   body:not([data-spot=window]) #view { display: none; }
-  #view [name=view][value=city] { margin-left: 14px; }
+  #view :is([value=city], [value=clear]) { margin-left: 14px; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
   #boxes button[aria-pressed=true], #chatter[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
@@ -126,6 +126,8 @@
     <button name="time" value="night">Always night</button>
     <button name="view" value="city">City</button>
     <button name="view" value="hills">Hills</button>
+    <button name="weather" value="clear">Clear</button>
+    <button name="weather" value="rain">Rain</button>
   </div>
   <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out, or the other box to use that one.</p>
 </div>

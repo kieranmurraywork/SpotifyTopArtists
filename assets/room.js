@@ -1421,11 +1421,11 @@ function listen() {
   $('juke-shuffle').onclick = () => { player.shuffle = !player.shuffle; };
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
   // what is outside the window, remembered
-  const outsideNow = { time: 'clock', view: 'city' };
+  const outsideNow = { time: 'clock', view: 'city', weather: 'clear' };
   try { Object.assign(outsideNow, JSON.parse(localStorage.getItem('room-window'))); } catch { /* as it comes */ }
   const chooseOutside = () => {
     for (const button of $('view').children) button.setAttribute('aria-pressed', outsideNow[button.name] === button.value);
-    outside.choose(outsideNow.time, outsideNow.view);
+    outside.choose(outsideNow);
   };
   for (const button of $('view').children) button.onclick = () => {
     outsideNow[button.name] = button.value;

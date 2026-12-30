@@ -1,5 +1,5 @@
 // The window in the right wall, and what it is like outside: the time of day (by the clock, or always night) over
-// the city or the hills. The sky is worked out from the direction you look in, so it stays far away as you move.
+// the city or the hills, clear or raining. The sky is worked out from the direction you look in, so it stays far away as you move.
 export const WINDOW = { x: 13, y: 7.9, w: 10, h: 9.6 };
 
 // The times of day blend into each other. stars, moon, milky (way), clouds: how strong; lamps: how many windows are
@@ -10,7 +10,8 @@ const TIMES = {
   day: { top: 0x2a66b4, low: 0x9cc3e6, haze: 0xdfe8f0, land: 0x39465a, light: 0xc4dcff, stars: 0, moon: 0, milky: 0, clouds: .8, lamps: .06, sun: 1, shine: .3 },
   dusk: { top: 0x1c2252, low: 0xc4604e, haze: 0xff9048, land: 0x0c0d1a, light: 0xe08a6a, stars: .2, moon: .6, milky: 0, clouds: .4, lamps: .85, sun: .15, shine: .2 },
 };
-const NAMES = { night: 'A starry night', dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk' };
+const NAMES = { clear: { night: 'A starry night', dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk' },
+                rain: { night: 'A rainy night', dawn: 'A rainy dawn', day: 'A rainy day', dusk: 'A rainy dusk' } };
 const COLOURS = ['top', 'low', 'haze', 'land', 'light'];
 
 // What a moment looks like: { from, to (of TIMES), part (0 to 1 of the way), late (0 to 1: how far into the late
@@ -28,7 +29,7 @@ export function skyAt(date) {
 
 const AMOUNTS = ['stars', 'moon', 'milky', 'clouds', 'lamps', 'sun'];
 const SKY = `
-  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, clouds, lamps, sun, city, time, flight; uniform vec4 streak; varying vec3 at;
+  uniform vec3 top, low, haze, land; uniform float stars, moon, milky, clouds, lamps, sun, city, rain, time, flight; uniform vec4 streak; varying vec3 at; varying vec2 pane;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -64,10 +65,44 @@ const SKY = `
     if (kind > .74) colour += (1. - .8 * sun) * vec3(1., .12, .08) * exp(-pow(length(vec2((x - .5) / many, p.y - mast)) / max(.0018, px.y), 2.)) * (.65 + .35 * sin(time * 1.5 + id * 2.));  // a red light on the mast
     return colour;
   }
+  // Drops on the glass. g: where on it, in units. Returns how far each bends what is behind it (xy) and how much of
+  // the glass here is drop (z)
+  vec3 running(vec2 g, float seed) {  // drops that gather, then run down leaving a trail
+    vec2 many = vec2(1.7, .42);  // to a unit
+    float column = floor(g.x * many.x + seed), fall = g.y * many.y + time * .035 + hash(vec2(column, seed)) * 7.;
+    vec2 cell = vec2(column, floor(fall)), f = vec2(fract(g.x * many.x + seed), fract(fall));
+    float luck = hash(cell + seed), t = fract(time * (.045 + .05 * luck) + luck * 9.);
+    if (luck < .25) return vec3(0);
+    float slide = .92 - .84 * (.25 * t + .75 * smoothstep(.35, .95, t)), there = smoothstep(0., .12, t) * smoothstep(1., .93, t);
+    float bend = .5 + (luck - .5) * .5 + .05 * sin(g.y * 5. + luck * 40.) + .03 * sin(g.y * 11.);
+    vec2 off = (f - vec2(bend, slide)) / many;
+    off.y *= off.y > 0. ? .62 : 1.;  // longer above, like a tear
+    float size = .12 + .07 * hash(cell + 4.), away = length(off) / size, drop = smoothstep(1., .75, away) * there;
+    float up = off.y / .62, left = smoothstep(.8 / many.y * (.93 - slide), 0., up) * step(0., up) * there;  // the trail, drying from the top
+    float beads = smoothstep(.075 * left, .03 * left, length(vec2(off.x, (fract(g.y * 6.) - .5) / 6.)));
+    float trail = smoothstep(.075, .035, abs(off.x)) * left;
+    return vec3(off / size * drop + vec2(off.x * 7., 0.) * trail * .5, max(drop, max(beads * step(.01, left), trail * .6)));
+  }
+  vec3 resting(vec2 g) {  // small ones that come and go
+    vec2 cell = floor(g * 5.5), seat = .25 + .5 * vec2(hash(cell + 21.), hash(cell + 37.)), off = (fract(g * 5.5) - seat) / 5.5;
+    float luck = hash(cell + 11.), t = fract(time * .03 + luck * 17.), size = (.022 + .055 * luck * luck) * smoothstep(0., .25, t) * smoothstep(1., .85, t) + 1e-4;
+    float drop = smoothstep(1., .7, length(off) / size) * step(.5, luck);
+    return vec3(off / size * drop, drop);
+  }
   void main() {
     vec3 way = normalize(at - cameraPosition);
     vec2 p = vec2(atan(way.x, way.z), asin(way.y) + .085);  // across, and up from a horizon a little below you
-    vec2 px = fwidth(p);
+    vec2 px = fwidth(p), grain = fwidth(pane);
+    vec3 wet = vec3(0);
+    if (rain > 0.) {
+      wet = running(pane, 1.3);
+      vec3 more = running(pane * 1.45 + 3.7, 5.1), rest = resting(pane);
+      if (more.z > wet.z) wet = more;
+      if (rest.z > wet.z) wet = rest;
+      wet *= rain * smoothstep(.09, .03, max(grain.x, grain.y));  // too small to see from far away
+      p -= wet.xy * .10;                                         // each drop is a lens
+      px += rain * mix(.0034, .0016, wet.z);                       // and the glass between them is misty
+    }
     float high = clamp(p.y / .45, 0., 1.);
     vec3 colour = mix(low, top, pow(high, .55)) + haze * .28 * exp(-max(p.y, 0.) * 22.);
     // (each part only if it is in the sky now: they are what takes the time)
@@ -75,6 +110,7 @@ const SKY = `
       float band = exp(-pow((p.y - .23 - p.x * .55) / .1, 2.));
       if (band > .02) colour += milky * band * vec3(.10, .115, .17) * smoothstep(.25, .8, cloud(p * 9.));
     }
+    if (rain > 0.) colour = mix(colour, mix(low, top, .45) * (.55 + .75 * cloud(vec2(p.x * 3.5 + time * .006, p.y * 8.))), rain * .9);
     float clear = 1.;
     if (clouds > 0.) {  // lit by whatever is low in the sky
       float puffs = smoothstep(.45, .85, cloud(vec2(p.x * 5. + time * .002, p.y * 13.)));
@@ -105,19 +141,27 @@ const SKY = `
     }
     if (city < 1.) {
       float far = .034 + .011 * sin(p.x * 9. + 1.) + .007 * sin(p.x * 23.), near = .012 + .010 * sin(p.x * 6. + 4.) + .004 * noise(vec2(p.x * 160., 1.));
-      float soft = fwidth(p.y);
+      float soft = px.y;
       colour = mix(colour, mix(land, low, .22), smoothstep(far + soft, far - soft, p.y));
       colour = mix(colour, land, smoothstep(near + soft, near - soft, p.y));
       vec2 house = floor(p * vec2(150., 210.)), inside = fract(p * vec2(150., 210.));  // a few lit houses far away
       if (p.y < near - .004 && p.y > -.05 && hash(house + 2.) > 1. - .018 * lamps) colour += vec3(1., .55, .2) * .7 * exp(-pow(length(inside - .5) * 4.5, 2.));
     }
     colour = mix(colour, town, city);
+    if (rain > 0.) {
+      float sheet = noise(vec2(p.x * 260. + p.y * 30., p.y * 7. + time * 11.));  // rain falling outside
+      colour += rain * smoothstep(.8, 1., sheet) * (low + haze * .2) * .10;
+      vec2 bent = wet.xy;
+      colour = mix(colour, low * .7 + haze * .16, .16 * rain * (1. - wet.z));     // the mist,
+      colour *= 1. - .34 * smoothstep(.45, 1., length(bent)) * wet.z;              // darker at a drop's rim,
+      colour += (low + haze * .5 + .22) * .9 * wet.z * exp(-dot(bent - vec2(-.3, .42), bent - vec2(-.3, .42)) * 22.);  // a glint on it
+    }
     gl_FragColor = vec4(colour + vec3(.002, .001, .0005), 1.);  // a trace of the room in the glass
     #include <colorspace_fragment>
     gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 128.;  // no steps in the fades
   }`;
 
-// Returns { group, title (what it is like now), late, choose(time: 'clock' or 'night', view: 'city' or 'hills'),
+// Returns { group, title (what it is like now), late, choose({ time: 'clock' or 'night', view: 'city' or 'hills', weather: 'clear' or 'rain' }),
 // update(dt), and drift(seconds, camera): what moves by itself, at its own pace and never with the music (Spotify's rules) }
 export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const { w, h } = WINDOW, group = new THREE.Group();
@@ -135,9 +179,10 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
   const uniforms = { time: { value: 0 }, flight: { value: 0 }, streak: { value: new THREE.Vector4() } };
   for (const name of COLOURS) uniforms[name] = { value: new THREE.Color() };
   uniforms.city = { value: 1 };
+  uniforms.rain = { value: 0 };
   for (const name of AMOUNTS) uniforms[name] = { value: 0 };
   add(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ uniforms, fragmentShader: SKY,
-    vertexShader: 'varying vec3 at; void main() { vec4 place = modelMatrix * vec4(position, 1.); at = place.xyz; gl_Position = projectionMatrix * viewMatrix * place; }' }), 0, 0, .06);
+    vertexShader: 'varying vec3 at; varying vec2 pane; void main() { pane = position.xy; vec4 place = modelMatrix * vec4(position, 1.); at = place.xyz; gl_Position = projectionMatrix * viewMatrix * place; }' }), 0, 0, .06);
 
   // its light on the wall round it
   const shine = add(new THREE.PlaneGeometry(w * 2.1, h * 2.1), plain({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .16,
@@ -179,24 +224,34 @@ export function buildWindow({ THREE, scene, drawn, ROOM }) {
 
   // `now` fades towards what it should be, so neither the hours nor a choice make it jump
   const colours = Object.fromEntries(Object.entries(TIMES).map(([name, time]) => [name, Object.fromEntries(COLOURS.map(each => [each, new THREE.Color(time[each])]))]));
-  const wanted = new THREE.Color(), chosen = { time: 'clock', view: 'city' };
+  const wanted = new THREE.Color(), chosen = { time: 'clock', view: 'city', weather: 'clear' }, grey = new THREE.Color();
   let settled = false;
   const outside = {
     group, title: '', late: 0,
     now: () => new Date(),  // (a test can set another time)
-    choose(time, view) { Object.assign(chosen, { time, view }); },
+    get raining() { return chosen.weather === 'rain'; },
+    choose(what) { Object.assign(chosen, what); },
     update(dt) {
       const { from, to, part, late } = chosen.time === 'night' ? { from: 'night', to: 'night', part: 0, late: 0 } : skyAt(outside.now());
       const ease = settled ? 1 - Math.exp(-1.6 * dt) : 1, near = (value, goal) => (Math.abs(goal - value) < .002 ? goal : value + (goal - value) * ease);
       const goal = name => TIMES[from][name] + (TIMES[to][name] - TIMES[from][name]) * part;
       settled = true;
-      for (const name of COLOURS) uniforms[name].value.lerp(wanted.lerpColors(colours[from][name], colours[to][name], part), ease);
-      for (const name of AMOUNTS) uniforms[name].value = near(uniforms[name].value, goal(name) * (name === 'lamps' ? 1 - .5 * late : 1));
+      const rain = outside.raining ? 1 : 0;
+      for (const name of COLOURS) {
+        wanted.lerpColors(colours[from][name], colours[to][name], part);
+        if (rain) wanted.lerp(grey.setScalar(wanted.r * .25 + wanted.g * .55 + wanted.b * .2), .55).multiplyScalar(.8);  // greyer and darker
+        uniforms[name].value.lerp(wanted, ease);
+      }
+      const UNSEEN = ['stars', 'moon', 'milky', 'clouds'];  // behind the rain clouds
+      for (const name of AMOUNTS) {
+        uniforms[name].value = near(uniforms[name].value, name === 'lamps' ? Math.min(1, goal(name) + .3 * rain) * (1 - .5 * late) : rain && UNSEEN.includes(name) ? 0 : goal(name));
+      }
+      uniforms.rain.value = near(uniforms.rain.value, rain);
       uniforms.city.value = near(uniforms.city.value, chosen.view === 'city' ? 1 : 0);
       shine.material.color.copy(uniforms.light.value);
-      shine.material.opacity = near(shine.material.opacity, goal('shine'));
+      shine.material.opacity = near(shine.material.opacity, goal('shine') * (1 - .4 * rain));
       outside.late = near(outside.late, late);
-      outside.title = `${NAMES[part < .5 ? from : to]} over the ${chosen.view}`;
+      outside.title = `${NAMES[chosen.weather][part < .5 ? from : to]} over the ${chosen.view}`;
     },
     drift(seconds, camera) { uniforms.time.value = seconds; if (uniforms.stars.value > .5) shoot(seconds, camera); },
   };

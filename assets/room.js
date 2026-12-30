@@ -2,6 +2,8 @@
 // Sizes are roughly inches / 4. The crate's front faces the camera (+z); record 0 is at the front.
 import bundle from '/room-lib/index.js';
 const { THREE } = bundle;
+// same ?v= as this file, so the browser never mixes an old copy with a new one
+const { connect } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -502,6 +504,7 @@ buildBar();
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);
+connect();
 try {
   const response = await fetch('/room/crate.json');
   if (!response.ok) throw new Error(`status ${response.status}`);

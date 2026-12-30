@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse
 
 import dashboard_stats
 import missing_covers
+import room_login
 import spotify_lookup
 import SpotifyStreamingHistory
 
@@ -52,11 +53,12 @@ def crate_albums(history, n=CRATE_SIZE, look_up=missing_covers.look_up):
 def attach(app):
     """Add /room and what it loads to the web app."""
     app.add_static_files("/room-lib", THREE_FOLDER)
+    room_login.attach(app)
 
     @app.get("/room", response_class=HTMLResponse)
     def room_page():
-        # browsers keep /assets files for an hour, so the script's address changes when it does
-        version = str(int((ASSETS / "room.js").stat().st_mtime))
+        # browsers keep /assets files for an hour, so the scripts' address changes when they do
+        version = str(int(max(script.stat().st_mtime for script in ASSETS.glob("room*.js"))))
         return (ASSETS / "room.html").read_text(encoding="utf-8").replace("{{version}}", version)
 
     @app.get("/room/crate.json")

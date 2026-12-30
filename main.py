@@ -27,12 +27,13 @@ CACHE_PATH = ".cache"  # the saved Spotify login
 def spotify_auth(**options):
     """The app's Spotify login settings (from .env), shared by every client. Builds the
     login manager only: no login happens until a token is needed. `options` go to
-    SpotifyOAuth (e.g. open_browser=False)."""
+    SpotifyOAuth (e.g. open_browser=False) and win over the settings here."""
     load_dotenv(dotenv_path=".env")
-    return SpotifyOAuth(client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-                        client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-                        redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"), scope=SCOPE,
-                        cache_handler=CacheFileHandler(cache_path=CACHE_PATH), **options)
+    settings = {"client_id": os.getenv("SPOTIFY_CLIENT_ID"),
+                "client_secret": os.getenv("SPOTIFY_CLIENT_SECRET"),
+                "redirect_uri": os.getenv("SPOTIFY_REDIRECT_URI"), "scope": SCOPE,
+                "cache_handler": CacheFileHandler(cache_path=CACHE_PATH)}
+    return SpotifyOAuth(**(settings | options))
 
 
 def optional_spotify_client():

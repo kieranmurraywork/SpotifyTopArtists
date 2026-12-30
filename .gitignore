@@ -8,6 +8,7 @@
 # Temporary files
 __pycache__/
 .cache
+.cache-room
 .ruff_cache/
 .nicegui/
 history_cache.parquet

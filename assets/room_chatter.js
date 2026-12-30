@@ -1,12 +1,14 @@
-// What you hear in the room while no music is on, both from recordings in the public domain:
+// What you hear in the room while no music is on, from recordings in the public domain:
 // - people talking before a concert at La Fontaine, a jazz bar in Copenhagen (by Eightmate, freesound.org/s/573840)
-// - soft rain heard from indoors (by leonelmail, freesound.org/s/429081), when it rains outside the window
+// - when it rains outside the window, soft rain heard from indoors (by leonelmail, freesound.org/s/429081) and
+//   distant thunder (by Soojay, freesound.org/s/319568)
 // Spotify doesn't allow other sounds over its music, so this is silent while anything is on.
 // loud: how much of the recording's own volume; from, to: the seconds of it to use; join: the overlap where it goes
 // round; dull: the highest notes let through, as from across the room
 export const SOUNDS = {
   chatter: { file: 'room_chatter.mp3', loud: .08, from: 5, to: 100, join: 3, dull: 3500 },  // past its quiet start, before a loud knock
-  rain: { file: 'room_rain.mp3', loud: .55, from: 4, to: 44, join: 4, dull: 5000 },          // before the rain thins out
+  rain: { file: 'room_rain.mp3', loud: .7, from: 4, to: 44, join: 4, dull: 1500 },            // before the rain thins out; dull, or it sounds tinny
+  thunder: { file: 'room_thunder.mp3', loud: .14, from: 14, to: 97, join: 4, dull: 3000 },  // before the loudest claps
 };
 const RAIN_FAR = .6;                        // the rain away from the window, 1 being at it
 const FADE_IN = 4, FADE_OUT = .6, REST = 2;  // seconds; REST: the quiet after the music before the room comes back
@@ -80,10 +82,13 @@ function goQuiet() {  // `silent` resolves once nothing can be heard
 }
 
 // The rain comes and goes by itself, and is nearer at the window
-let raining = 0, rain = null;  // how much is wanted, 0 to 1; its level, once it is loaded
+const WEATHER = ['rain', 'thunder'], levels = {};  // their levels, once they are loaded
+let raining = 0;  // how much is wanted, 0 to 1
 function letItRain() {
-  rain ??= load('rain').catch(error => { rain = null; console.warn(error); });
-  rain.then(level => level?.gain.setTargetAtTime(SOUNDS.rain.loud * raining, context.currentTime, 1.2));
+  for (const name of WEATHER) {
+    levels[name] ??= load(name).catch(error => { levels[name] = null; console.warn(error); });
+    levels[name].then(level => level?.gain.setTargetAtTime(SOUNDS[name].loud * raining, context.currentTime, 1.2));
+  }
 }
 
 let waiting = 0;
@@ -115,7 +120,7 @@ export const chatter = {
     const amount = on ? (near ? 1 : RAIN_FAR) : 0;
     if (amount === raining) return;
     raining = amount;
-    if (playing || rain) letItRain();
+    if (playing || levels.rain) letItRain();
   },
   // Whether music is on, even paused
   music(on) {

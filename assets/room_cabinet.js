@@ -4,7 +4,8 @@ const WIDE = 3.95, TOP = -.5, DEEP = 4.4, SHELF = -5.2, THICK = .16;
 export const CABINET = { deep: DEEP, middle: bay => (bay - 1.5) * WIDE, bays: 4, shelf: SHELF };
 
 // Returns { group (put it at the front of the unit), bays: a group for each to put things in (y 0: its shelf, z 0: its
-// middle), open(bay): how far, 0 to 1, move(dt, wanted(bay): should it be open, calm), hit(object): { bay, leaf: is it the door } or null }
+// middle), open(bay): how far, 0 to 1, move(dt, wanted(bay): should it be open, calm), hit(object): { bay, leaf: is it the door, fuse:
+// the switch's name } or null, set(fuse, on), slide(out): the top drawer of the catalogue }
 export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
   const group = new THREE.Group(), high = TOP - floor, across = WIDE * 4;
   scene.add(group);
@@ -87,15 +88,43 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
     c.fillStyle = '#c99a50'; c.beginPath(); c.arc(w / 2, 96, 9, 0, 7); c.fill();
   });
   add(3.3, 3.7, 2.4, 0, 1.85, -.3, solid(0xffffff, worn), bays[2]);
-  for (let row = 0; row < 4; row++) for (const x of [-.8, .8]) add(1.5, .8, .1, x, .5 + row * .9, .93, solid(0xffffff, drawer), bays[2]);
+  for (let row = 0; row < 4; row++) for (const x of [-.8, .8]) if (row < 3 || x > 0) add(1.5, .8, .1, x, .5 + row * .9, .93, solid(0xffffff, drawer), bays[2]);
+  const top = new THREE.Group();  // the one that slides out, full of cards
+  top.position.set(-.8, 3.2, .93);
+  bays[2].add(top);
+  add(1.5, .8, .1, 0, 0, 0, solid(0xffffff, drawer), top);
+  add(1.36, .1, 1.6, 0, -.32, -.85, solid(0x5a3218), top);
+  for (let i = 0; i < 14; i++) add(1.24, .56, .03, 0, .0, -.12 - i * .1, solid(i % 5 ? 0xe9dfc8 : 0xc9a56a), top).rotation.x = -.14;
+  add(1.5, .74, .02, -.8, 3.2, .91, dark, bays[2]);  // the hole it leaves
   add(2.7, 3.4, .3, 0, 2.1, -1.7, solid(0x4a5450), bays[3]);
   add(2.4, 3.1, .06, 0, 2.1, -1.53, solid(0x2c3330), bays[3]);
-  for (let i = 0; i < 3; i++) {
-    add(.5, .85, .1, -.75 + i * .75, 2.4, -1.47, solid(0x151817), bays[3]);
-    add(.16, .4, .3, -.75 + i * .75, 2.55, -1.35, brass, bays[3]).rotation.x = -.5;
-    add(.62, .24, .02, -.75 + i * .75, 1.65, -1.49, solid(0xe4dac4), bays[3]);
-  }
+  // its switches: a lever, a label, and a small light that shows it is on
+  const FUSES = [['chatter', 'ROOM SOUND'], ['needle', 'NEEDLE'], ['lights', 'ALL LIGHTS']], fuses = {};
+  FUSES.forEach(([name, label], i) => {
+    const whole = new THREE.Group(), lever = new THREE.Group(), lamp = new THREE.MeshBasicMaterial({ color: 0x2a1a10 });
+    whole.position.set(-.76 + i * .76, 2.2, -1.47);
+    whole.userData.fuse = name;
+    bays[3].add(whole);
+    add(.5, 1, .1, 0, 0, 0, solid(0x151817), whole);
+    lever.position.z = .05;
+    whole.add(lever);
+    add(.15, .5, .13, 0, .22, .06, brass, lever);
+    add(.24, .14, .2, 0, .46, .08, solid(0x8a2f1e), lever);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(.07, 14, 10), lamp);
+    glow.position.set(0, .82, .02);
+    whole.add(glow);
+    const words = drawn(256, 80, (c, w, h) => {
+      c.fillStyle = '#e4dac4'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#33261a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 40px system-ui, sans-serif';
+      c.fillText(label, w / 2, h / 2 + 2, w - 20);
+    });
+    add(.68, .21, .02, 0, -.78, -.02, new THREE.MeshBasicMaterial({ map: words, color: 0xc8b090 }), whole);
+    const reach = add(.74, 2.1, .5, 0, 0, .2, dark, whole);  // easier to hit than the lever itself
+    reach.visible = false;  // (a ray still finds it)
+    fuses[name] = { lever, lamp, on: null, at: 0 };
+  });
 
+  let pulling = 0, pulled = 0;
   const gentle = x => x * x * (3 - 2 * x);
   return {
     group, bays, seen,
@@ -114,11 +143,21 @@ export function buildCabinet({ THREE, scene, drawn, wood, skin, floor }) {
         light.position.set(group.position.x + CABINET.middle(i), TOP - .9, group.position.z + .2);
       });
       light.intensity = 20 * gentle(lit);
+      for (const fuse of Object.values(fuses)) {
+        fuse.at += ((fuse.on ? 1 : -1) - fuse.at) * (calm ? 1 : 1 - Math.exp(-18 * dt));
+        fuse.lever.rotation.x = fuse.at > 0 ? fuse.at * .25 : Math.PI + fuse.at * .25 + (1 + fuse.at) * -Math.PI;
+      }
+      pulled += (pulling - pulled) * (calm ? 1 : 1 - Math.exp(-6 * dt));
+      top.position.z = .93 + pulled;
     },
+    set(name, on) { fuses[name].on = on; fuses[name].lamp.color.set(on ? 0xffb050 : 0x2a1a10); },
+    slide(out) { pulling = out ? .75 : 0; },
     hit(object) {
+      let fuse;
       for (let part = object; part && part !== group; part = part.parent) {
+        fuse ??= part.userData.fuse;
         const i = part.userData.bay ?? bays.indexOf(part);
-        if (i >= 0) return { bay: i, leaf: Boolean(part.userData.leaf) };
+        if (i >= 0) return { bay: i, leaf: Boolean(part.userData.leaf), fuse };
       }
       return null;
     },

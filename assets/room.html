@@ -10,8 +10,6 @@
   canvas { position: fixed; inset: 0; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
   #back { position: fixed; top: 16px; left: 16px; }
-  #chatter, #lights { position: fixed; top: 60px; left: 16px; padding: 5px 14px; font-size: .8rem; }
-  #lights { top: 96px; }
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button, #panel select { pointer-events: auto; }
@@ -24,10 +22,11 @@
   #view :is([value=city], [value=clear]) { margin-left: 14px; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
-  #boxes button[aria-pressed=true], #chatter[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #boxes button[aria-pressed=true], #fuses button[aria-pressed=true], #juke-shuffle[aria-pressed=true], #view button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
-  #controls, #juke, #view { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  body:not([data-bay='3']) #fuses, body:not([data-bay='2']) #cards { display: none; }
+  #controls, #juke, #view, #fuses { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   button, select, a.button { font: inherit; font-size: .9rem; color: inherit; text-decoration: none; cursor: pointer;
            background: #2a1a12cc; border: 1px solid #f0a95055; border-radius: 999px; padding: 8px 16px; }
   button:hover:enabled, a.button:hover { background: #4a2c1acc; }
@@ -55,26 +54,39 @@
     #title { font-size: 1.1rem; }
     #music { max-width: 200px; top: 12px; }
     #back { top: 12px; }
+    body #cards { top: 112px; max-height: calc(100vh - 280px); }  /* under the playback buttons */
     #deck-artist { display: none; }
     #deck { padding: 6px 8px; }
     #deck p { max-width: 180px; }
     #panel { padding: 40px 12px 12px; }
-    #controls, #juke, #view { gap: 6px; }
+    #controls, #juke, #view, #fuses { gap: 6px; }
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
+  #cards { position: fixed; top: 64px; left: 50%; width: min(400px, calc(100vw - 24px)); transform: translateX(-50%);
+           display: flex; flex-direction: column; max-height: calc(100vh - 230px); }
+  #cards input { font: inherit; font-size: 1rem; padding: 12px 16px; border-radius: 6px; border: 0; background: #f4ead2; color: #33261a;
+                 box-shadow: 0 6px 20px #000a; border-bottom: 2px solid #b0502f; }
+  #cards input::placeholder { color: #33261a99; }
+  #cards input:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+  #cards ul { list-style: none; margin: 8px 0 0; padding: 2px; overflow-y: auto; }
+  #cards li { background: #f4ead2; color: #33261a; border-radius: 5px; margin-bottom: 6px; padding: 9px 12px; display: grid;
+              grid-template-columns: 1fr auto; gap: 2px 10px; box-shadow: 0 3px 10px #0008; }
+  #cards li strong { overflow-wrap: anywhere; border-bottom: 1px solid #b0502f88; padding-bottom: 3px; }
+  #cards li span { font-size: .82rem; opacity: .85; grid-column: 1; }
+  #cards li div { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
+  #cards li :is(button, a) { padding: 5px 12px; font-size: .8rem; color: #f3e6d2; background: #6a3418; text-align: center; }
+  #cards li :is(button, a):hover { background: #8a4a24; }
   .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  :is(#back, #chatter, #lights, #places, #music, #panel) { transition: opacity .3s; }
-  body.listening :is(#back, #chatter, #lights, #places, #music, #panel) { opacity: 0; transition-duration: 2s; }
-  body:is(.listening, .waking) :is(#back, #chatter, #lights, #places, #music, #panel, #panel *, #music *) { pointer-events: none; }
+  :is(#back, #places, #music, #panel, #cards) { transition: opacity .3s; }
+  body.listening :is(#back, #places, #music, #panel, #cards) { opacity: 0; transition-duration: 2s; }
+  body:is(.listening, .waking) :is(#back, #places, #music, #panel, #cards, #panel *, #music *) { pointer-events: none; }
   body.listening, body.listening canvas { cursor: none !important; }
-  @media (prefers-reduced-motion: reduce) { :is(#back, #chatter, #lights, #places, #music, #panel) { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { :is(#back, #places, #music, #panel, #cards) { transition: none !important; } }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <a id="back" class="button" href="/dashboard">← Dashboard</a>
-<button id="chatter" aria-pressed="true" title="Quiet voices, and rain and thunder if it rains outside, while no music is on" hidden>Room sound</button>
-<button id="lights" title="Lamps, candles and the neon sign" hidden>All lights on</button>
 <div id="music">
   <a id="connect" class="button" href="/room/connect" hidden>Connect Spotify</a>
   <div id="deck" hidden>
@@ -89,12 +101,16 @@
   </div>
   <p id="notice" role="status" hidden></p>
 </div>
+<div id="cards">
+  <input id="look-up" type="search" autocomplete="off" spellcheck="false" placeholder="A song or an artist" aria-label="Look up a song or an artist">
+  <ul id="found" aria-label="Cards"></ul>
+  <p id="found-count" class="spoken" role="status"></p>
+</div>
 <div id="panel">
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>
     <select id="year" aria-label="Year"><option value="all">All time</option></select>
-    <button id="needle" aria-pressed="true" title="A crackle as the needle lands, before the music">Needle sound</button>
   </div>
   <div aria-live="polite">
     <h1 id="title">Fetching your records…</h1>
@@ -116,6 +132,11 @@
     <button id="juke-shuffle" aria-pressed="false">Shuffle</button>
     <a id="juke-spotify" class="button" target="_blank" rel="noopener">Open on Spotify</a>
     <button id="juke-next">Next →</button>
+  </div>
+  <div id="fuses" role="group" aria-label="Fuse box">
+    <button id="chatter" aria-pressed="true" title="Quiet voices, and rain and thunder if it rains outside, while no music is on">Room sound</button>
+    <button id="needle" aria-pressed="true" title="A crackle as the needle lands, before the music">Needle sound</button>
+    <button id="lights" aria-pressed="true" title="Lamps, candles and the neon sign">All lights</button>
   </div>
   <div id="view" role="group" aria-label="Outside the window">
     <button name="time" value="clock" title="Dawn, day, dusk and night, by the clock on this computer">My clock</button>

@@ -2,7 +2,7 @@
 const MEMORY = 'room-lights-off';
 
 // Returns { add(name, [width, height, depth] and [x, y, z] of where a click counts, set(on, atOnce)), shapes (to aim a
-// ray at), at(shape): its name, toggle(name), allOn(), someOff, changed() (set by the room) }
+// ray at), at(shape): its name, toggle(name), turnAll(on), someOff, changed() (set by the room) }
 export function buildSwitches({ THREE, scene }) {
   const switches = new Map(), unseen = new THREE.MeshBasicMaterial();
   let off;
@@ -26,10 +26,12 @@ export function buildSwitches({ THREE, scene }) {
       switches.get(name)(on, false);
       remember();
     },
-    allOn() {
-      const were = [...off];
-      off.clear();
-      for (const name of were) switches.get(name)?.(true, false);
+    turnAll(on) {
+      for (const [name, set] of switches) {
+        if (on !== off.has(name)) continue;  // already as wanted
+        if (on) off.delete(name); else off.add(name);
+        set(on, false);
+      }
       remember();
     },
   };

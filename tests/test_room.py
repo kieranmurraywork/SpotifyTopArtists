@@ -182,3 +182,27 @@ def test_achievements_ask_spotify_only_for_unsaved_pictures(fake_history, monkey
 
 def test_no_achievements_without_streams(fake_history):
     assert room.achievements(fake_history.iloc[:0]) is None
+
+
+def test_cards_match_the_first_played_page(fake_history):
+    found = room.cards("artist song")
+    assert [(c["title"], c["artist"], c["plays"], c["first_played"]) for c in found] == [
+        ("Song A", "Artist 1", 3, "1 May 2023"), ("Song C", "Artist 2", 2, "1 February 2024"),
+        ("Song B", "Artist 1", 1, "1 July 2023"), ("Song D", "artist 3", 1, "1 April 2024")]
+    assert found[0]["link"] == "https://open.spotify.com/track/a2" and found[0]["uri"] == "spotify:track:a2"
+    assert len(room.cards("song", limit=2)) == 2
+    assert room.cards("  ") == room.cards("nothing like it") == []
+
+
+def test_a_cards_cover_is_saved_or_asked_for_once(monkeypatch):
+    releases(monkeypatch, a=["album", 9])
+    asked = []
+
+    def look_up(kind, uris):
+        asked.append(uris)
+        return {"spotify:track:b": "b.jpg"}
+
+    assert room.song_cover("spotify:track:a", look_up) == "x.jpg" and asked == []
+    assert room.song_cover("spotify:track:b", look_up) == "b.jpg"
+    assert room.song_cover("spotify:track:b", no_spotify) is None
+    assert room.song_cover("https://evil.example/x", look_up) is None and len(asked) == 1

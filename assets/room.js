@@ -291,7 +291,9 @@ const today = Object.assign(newBox('today', 16, .7, 'ON THIS DAY'), {
 });
 const times = record => (record.plays === 1 ? 'once' : `${record.plays.toLocaleString('en-GB')} times`);
 const dayOf = record => `${new Date(`${today.day}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} ${record.year}`;
-const hidden = [forgotten, today], boxes = [...shelf, ...hidden];
+const hidden = [forgotten, today];
+const card = Object.assign(newBox('card', 1, .7, ''), { bay: 2, door: 'card' });  // no box: only the single a card in the catalogue is playing
+const boxes = [...shelf, ...hidden, card];
 let onShelf = albums, active = albums;  // the box you are using; onShelf: the one to come back to from the cabinet
 // Whether there are records in front of you to flick through
 const browsing = () => spot === 'records' || spot === 'cabinet' && active.bay === bay;
@@ -299,6 +301,7 @@ let records = [];  // everything: both boxes, and a record still out from a year
 let year = 'all';
 
 function paintSign(which) {
+  if (!which.sign) return;
   which.sign.map?.dispose();
   which.sign.map = drawn(1024, 256, (c, w, h) => {
     c.fillStyle = '#2a1406'; c.globalAlpha = .82; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -339,7 +342,7 @@ sleeveShape.clearGroups();  // three things to draw per sleeve instead of six: i
 sleeveShape.addGroup(0, 24, 0); sleeveShape.addGroup(24, 6, 1); sleeveShape.addGroup(30, 6, 2);
 
 function buildRecord(data, index, home) {
-  const record = { ...data, index, box: home, single: home === songs || home === today, color: new THREE.Color(0x5a3a26), light: SOFT_WHITE,
+  const record = { ...data, index, box: home, single: home === songs || home === today || home === card, color: new THREE.Color(0x5a3a26), light: SOFT_WHITE,
                    held: 0, heldWanted: false, deck: 0, deckWanted: false, flipped: false, turn: 0 };
   const edge = new THREE.MeshLambertMaterial({ color: record.color });
   const front = new THREE.MeshLambertMaterial({ emissive: 0xffffff, emissiveIntensity: 0 });
@@ -643,7 +646,7 @@ const PLACES = {  // what to say away from the records
   bar: ['The bar', 'Click the jukebox or your awards to go over to them.'],
   chair: ['', 'Drag to look around. Click a lamp or candle to switch it, or the records to get up.'],
   get globe() { return ['The whisky globe', `Click it to ${pouring ? 'close' : 'open'} it, or anywhere else to go back`]; },
-  cabinet: ['In the cabinet', 'Click another door, or anywhere else to go back up'],
+  get cabinet() { return bay === 2 ? ['The card index', 'Every song you have played'] : ['The fuse box', 'Click a switch, or anywhere else to go back up']; },
   get cat() { return ['The cat', cat.awake ? 'Hello. Click anywhere else to go back.' : 'Click it to wake it, or anywhere else to go back']; },
   get window() { return [outside.title, 'Click anywhere else to go back']; },
   get frames() { return [listeningIn(frames?.year ?? 'all'), 'Click anywhere else to go back']; },
@@ -673,6 +676,8 @@ function describe() {
   active = here && here.records.length ? here : onShelf;
   if (!current()) return;
   document.body.dataset.spot = spot;
+  document.body.dataset.bay = spot === 'cabinet' ? bay : '';
+  cabinet.slide(spot === 'cabinet' && bay === 2);
   document.body.classList.toggle('browsing', browsing());
   $('place').value = $('place').querySelector(`[value=${spot}]`) ? spot : 'bar';  // at the bar, which only the way round goes to, and in the cabinet, which is a secret, that is "Go to…"
   const record = current(), hand = inHand(), playing = onDeck();
@@ -1045,6 +1050,54 @@ function go(place) {
   describe();
 }
 // Open a door of the cabinet and go to it, from anywhere or from another door
+// Play the song on a card: a single made for it goes on the turntable, and is gone once it is taken off
+async function playCard(data) {
+  if (onDeck()?.uri === data.uri) { go('records'); return; }  // it is on already
+  card.next = [{ ...data, year: 'all' }];
+  restock(card);
+  const [record] = card.records;
+  Object.assign(record, { held: .01, heldWanted: true, gone: true });
+  giveDisc(record);
+  putOn();
+  const response = await fetch(`/room/cover.json?uri=${encodeURIComponent(data.uri)}`).catch(() => null);
+  const { cover = null } = response?.ok ? await response.json() : {};
+  if (cover && !record.thrownAway) { record.cover = cover; loadCover(record); sharpen(record); }
+}
+
+// The card catalogue: cards for what you type, once you stop for a moment
+let asked = 0;
+async function lookUp() {
+  const mine = ++asked, words = $('look-up').value.trim();
+  await new Promise(resolve => setTimeout(resolve, 220));
+  if (mine !== asked) return;
+  let found = [];
+  if (words) {
+    try {
+      const response = await fetch(`/room/cards.json?q=${encodeURIComponent(words)}`);
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      found = await response.json();
+    } catch (error) {
+      console.warn(error);
+      if (mine === asked) notice("Couldn't look that up. Check the app is still running.");
+      return;
+    }
+    if (mine !== asked) return;
+  }
+  $('found').replaceChildren(...found.map(data => {
+    const make = (tag, textContent, more = {}) => Object.assign(document.createElement(tag), { textContent, ...more });
+    const line = make('li', ''), does = make('div', '');
+    if (data.uri) {
+      does.append(make('button', 'Play', { onclick: () => playCard(data), ariaLabel: `Play ${data.title}` }),
+                  make('a', 'Spotify', { className: 'button', href: data.link, target: '_blank', rel: 'noopener', ariaLabel: `${data.title} on Spotify` }));
+    }
+    line.append(make('strong', data.title), make('span', data.artist), make('span', `First played ${data.first_played} · ${plays(data)}`), does);
+    return line;
+  }));
+  if (words && !found.length) $('found').append(Object.assign(document.createElement('li'), { textContent: 'No card for that. Try fewer words.' }));
+  $('found').scrollTop = 0;
+  $('found-count').textContent = words ? count(found.length, 'card') : '';
+}
+
 function look(which) {
   const inside = hidden.find(each => each.bay === which);
   if (inside) stockCabinet(inside);
@@ -1053,6 +1106,7 @@ function goToBay(which) {
   if (spot === 'cabinet' && which !== bay) {
     putBack();
     look(which);
+    $('look-up').blur();
     const { aim } = spots.cabinet();
     bay = which;
     startGlide(1.3, aim);
@@ -1063,6 +1117,7 @@ function startGlide(seconds, aim = null) {  // from where the view is now
   glide.from = { aim, position: camera.position.clone(), turn: camera.quaternion.clone(), view: camera.fov, near: scene.fog.near, far: scene.fog.far };
   glide.done = calm ? 1 : 0;
   glide.seconds = seconds;
+  if (spot === 'cabinet' && bay === 2 && matchMedia('(pointer: fine)').matches) setTimeout(() => { if (spot === 'cabinet' && bay === 2) $('look-up').focus(); }, 400);
 }
 
 // ---------- just listening ----------
@@ -1077,7 +1132,7 @@ const settledIn = () => spot === 'chair' && player.playing && !player.ended;
 function canFade() {
   const { activeElement } = document;
   return records.length > 0 && !inHand() && (glide.done === 1 || listening.strolling) && $('notice').hidden
-    && !(activeElement?.matches('button, a, select') && activeElement.matches(':focus-visible'));
+    && !(activeElement?.matches('button, a, select, input') && activeElement.matches(':focus-visible'));
 }
 
 function justListen(on) {
@@ -1291,7 +1346,7 @@ function resize() {
   sideboard.scale.z = (wide ? 3.4 : 6.3) - ROOM.left;
   const front = sideboard.scale.z * .96, rest = (front - CABINET.deep) / sideboard.scale.z;
   cabinet.group.position.set(UNIT.x, 0, ROOM.left + front);
-  for (const which of hidden) {
+  for (const which of [...hidden, card]) {
     which.goal.copy(cabinet.group.position).add(cabinet.bays[which.bay].position);
     which.group.position.copy(which.goal);
   }
@@ -1334,7 +1389,7 @@ function frame(now) {
   before = now;
   const ease = 1 - Math.exp(-(calm ? 40 : 11) * dt);
   let moving = advance(dt) || !shadowsDrawn;
-  for (const which of hidden) {
+  for (const which of [...hidden, card]) {
     const shown = cabinet.open(which.bay) > 0;
     if (which.shown !== shown) { which.shown = which.group.visible = shown; moving = true; }
   }
@@ -1431,7 +1486,7 @@ function listen() {
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
-    if (!drag) { canvas.style.cursor = spot === 'cabinet' && browsing() ? cabinetPointer(pick(e)) : spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat', 'cabinet'].includes(spot) || pick(e).place === 'cat') || pick(e).bay >= 0 && (pick(e).bay !== bay || spot !== 'cabinet') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
+    if (!drag) { canvas.style.cursor = spot === 'cabinet' && bay === 3 && pick(e).fuse ? 'pointer' : spot === 'cabinet' && browsing() ? cabinetPointer(pick(e)) : spot === 'jukebox' ? (pick(e).playlist ? 'pointer' : '') : spot !== 'records' ? ((pick(e).place || pick(e).switch) && (!['frames', 'window', 'cat', 'cabinet'].includes(spot) || pick(e).place === 'cat') || pick(e).bay >= 0 && (pick(e).bay !== bay || spot !== 'cabinet') ? 'pointer' : spot === 'chair' ? '' : 'default') : (inHand() ? inHand().flipped && pick(e).track >= 0 : pick(e).year || pick(e).switch) ? 'pointer' : ''; return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
@@ -1460,6 +1515,7 @@ function listen() {
     if (moved) { if (flicking()) goTo(Math.round(active.target)); else if (flippingLists()) turnJukebox(Math.round(jukebox.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
+    if (clicked.fuse && spot === 'cabinet' && bay === 3) { $(clicked.fuse).click(); return; }
     if (clicked.switch) { switches.toggle(clicked.switch); return; }
     const rummaging = spot === 'cabinet' && browsing() && (hand || clicked.record || clicked.box);
     if (!rummaging) {
@@ -1499,12 +1555,17 @@ function listen() {
   }, { passive: false });
 
   addEventListener('keydown', e => {
+    if (e.target === $('look-up')) {  // you are typing: only Escape leaves, and the arrows while there is nothing to move through
+      if (e.key === 'Escape') { $('look-up').blur(); go(cameFrom); return; }
+      if ($('look-up').value || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select') && !(e.target === $('place') && /^[1-9]$/.test(e.key))) return;
     const onButton = e.target.closest?.('button, a');
     const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox', 6: 'window', 7: 'globe', 8: 'cat' }[e.key];
     if (place) { go(place); return; }
     if (e.key === '4' && frames) { go('frames'); return; }
     if (SIDE_TRIPS.includes(spot) && e.key === 'Escape' && !inHand()) { go(cameFrom); return; }
+    if (e.key === 'm') { $('chatter').click(); tell(`Room sound ${chatter.on ? 'on' : 'off'}`); return; }
     if (e.key === 'c') { goToBay(spot === 'cabinet' ? (bay + 1) % CABINET.bays : 0); return; }
     if (spot === 'cabinet' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); goToBay(clamp(bay + (e.key === 'ArrowRight' ? 1 : -1), 0, CABINET.bays - 1)); return; }
     if (spot === 'cat' && !onButton && ['Enter', ' '].includes(e.key)) { e.preventDefault(); cat.wake(); return; }
@@ -1553,7 +1614,11 @@ function listen() {
   $('juke-next').onclick = () => turnJukebox(Math.round(jukebox.target) + 1);
   $('juke-play').onclick = playCurrentList;
   $('juke-shuffle').onclick = () => { player.shuffle = !player.shuffle; };
-  const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
+  $('look-up').oninput = lookUp;
+  let telling = 0;
+  const tell = words => { notice(words); clearTimeout(telling); telling = setTimeout(() => { if ($('notice').textContent === words) notice(''); }, 2500); };
+  const show = (name, on) => { $(name).setAttribute('aria-pressed', on); cabinet.set(name, on); };  // the button, and the switch in the fuse box
+  const showNeedle = () => show('needle', player.needleSound);
   // what is outside the window, remembered
   const outsideNow = { time: 'clock', view: 'city', weather: 'clear' };
   try { Object.assign(outsideNow, JSON.parse(localStorage.getItem('room-window'))); } catch { /* as it comes */ }
@@ -1569,12 +1634,12 @@ function listen() {
   chooseOutside();
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
-  const showChatter = () => $('chatter').setAttribute('aria-pressed', chatter.on);
+  const showChatter = () => show('chatter', chatter.on);
   $('chatter').onclick = () => { chatter.on = !chatter.on; showChatter(); };
   showChatter();
-  switches.changed = () => { $('lights').hidden = !switches.someOff; };
+  switches.changed = () => show('lights', !switches.someOff);
   switches.changed();
-  $('lights').onclick = switches.allOn;
+  $('lights').onclick = () => switches.turnAll(switches.someOff);
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => chatter.wake(), true);
   $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);
@@ -1604,7 +1669,7 @@ addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);
 connect();
 try {
-  for (const which of boxes) { which.group.position.copy(which.goal); buildCrate(which); }
+  for (const which of boxes) { which.group.position.copy(which.goal); if (which !== card) buildCrate(which); }
   const lists = await turnTo('all');
   if (lists.albums.length) {
     $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
@@ -1612,7 +1677,7 @@ try {
     watchForStirring();
     listen();
     fillJukebox();
-    $('chatter').hidden = $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
+    $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');
   }

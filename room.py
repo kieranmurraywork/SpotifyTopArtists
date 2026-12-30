@@ -32,12 +32,16 @@ BOXES = {"albums": (25, "album", SpotifyStreamingHistory.album_artist),
          "songs": (50, "song", SpotifyStreamingHistory.song_artist)}
 
 
+def _day_text(day):
+    return f"{day.day} {day:%B %Y}"
+
+
 def _first_plays(history, items, column, listed_under):
     """{(name, artist): "1 May 2023"}: the UK date each of these top_items was first played."""
     rows = history[history[column].isin([item["title"] for item in items])]
     first = rows["ts"].groupby([rows[column], listed_under(rows)]).min()
     days = {key: pd.Timestamp(ts).tz_convert(dashboard_stats.UK_TZ) for key, ts in first.items()}
-    return {key: f"{day.day} {day:%B %Y}" for key, day in days.items()}
+    return {key: _day_text(day) for key, day in days.items()}
 
 
 def box_records(history, kind, n=None, year="all", look_up=missing_covers.look_up):
@@ -85,6 +89,21 @@ def cabinet_records(history, door, today, look_up=missing_covers.look_up):
         records = _records(items, history, "songs", look_up)
     extra = ("last_played",) if door == "forgotten" else ("year", "streams")
     return [record | {name: item[name] for name in extra} for record, item in zip(records, items, strict=True)]
+
+
+def cards(query, limit=8):
+    """Cards of the songs that match, most played first (first_plays, as the "When did I first play...?" page):
+    [{"title", "artist", "plays", "first_played" (UK date), "uri", "link"}]."""
+    return [{"title": song, "artist": artist, "plays": plays, "uri": uri, "link": spotify_lookup.uri_to_link(uri),
+             "first_played": _day_text(pd.Timestamp(first).tz_convert(dashboard_stats.UK_TZ))}
+            for song, artist, first, plays, uri in SpotifyStreamingHistory.first_plays(query[:200], limit)]
+
+
+def song_cover(uri, look_up=missing_covers.look_up):
+    """The cover of a song, or None. Asks Spotify if it isn't saved yet."""
+    if not re.fullmatch(r"spotify:track:[A-Za-z0-9]+", uri):
+        return None
+    return (spotify_lookup.cached_track_covers([uri]) or look_up("tracks", [uri]) or {}).get(uri)
 
 
 def years(history):
@@ -186,6 +205,14 @@ def attach(app):
         today = periods.uk_today()
         records = cabinet_records(SpotifyStreamingHistory.load_history(), door, today) if SpotifyStreamingHistory.has_history() else []
         return {"day": today.isoformat(), "records": records}
+
+    @app.get("/room/cards.json")
+    def room_cards(q: str = ""):
+        return cards(q) if SpotifyStreamingHistory.has_history() else []
+
+    @app.get("/room/cover.json")
+    def room_cover(uri: str):
+        return {"cover": song_cover(uri)}
 
     @app.get("/room/tracks.json")
     def room_tracks(album: str):

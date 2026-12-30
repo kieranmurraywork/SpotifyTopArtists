@@ -54,6 +54,11 @@
     button, select, a.button { padding: 7px 12px; font-size: .85rem; }
   }
   .spoken { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  :is(#back, #places, #music, #panel) { transition: opacity .3s; }
+  body.listening :is(#back, #places, #music, #panel) { opacity: 0; transition-duration: 2s; }
+  body:is(.listening, .waking) :is(#back, #places, #music, #panel, #panel *, #music *) { pointer-events: none; }
+  body.listening, body.listening canvas { cursor: none !important; }
+  @media (prefers-reduced-motion: reduce) { :is(#back, #places, #music, #panel) { transition: none !important; } }
   [hidden] { display: none !important; }
 </style>
 </head>

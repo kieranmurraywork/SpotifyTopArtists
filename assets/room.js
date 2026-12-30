@@ -792,7 +792,9 @@ const spots = {
              view: wide ? 46 : 58, near: 44, far: 130 };
   },
   chair() {
-    const across = armchair.facing + .13 + looking.across, up = -.06 + looking.up;
+    const drift = calm ? 0 : listening.amount, { time } = listening;
+    const across = armchair.facing + .13 + looking.across + Math.sin(time * .07) * .16 * drift;
+    const up = -.06 + looking.up + Math.sin(time * .045) * .035 * drift;
     const x = -12.7, y = 4.2, z = 12.4;  // sitting down
     return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)),
              view: camera.aspect > 1.1 ? 56 : 74, near: 34, far: 110 };
@@ -829,6 +831,68 @@ function go(place) {
   spot = place;
   if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
   describe();
+}
+
+// ---------- just listening ----------
+// Sit still in the armchair while a record plays and the buttons fade, the lights go down a little and the
+// view drifts. None of it follows the music (Spotify's rules). Anything you do brings the buttons back.
+const STILL = 6;  // seconds
+const listening = { on: false, amount: 0, time: 0, since: performance.now(), lock: null };  // amount: 0 to 1, eased; time: drifting
+
+function canFade() {
+  const { activeElement } = document;
+  return spot === 'chair' && glide.done === 1 && player.playing && !player.ended && $('notice').hidden
+    && !(activeElement?.matches('button, a, select') && activeElement.matches(':focus-visible'));
+}
+
+function justListen(on) {
+  listening.on = on;
+  document.body.classList.toggle('listening', on);
+  if (on) { listening.time = 0; keepAwake(); } else { listening.lock?.release().catch(() => {}); listening.lock = null; }
+}
+
+async function keepAwake() {  // where the browser can; it lets go by itself whenever the tab is hidden
+  if (!navigator.wakeLock || document.hidden) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!listening.on || (listening.lock && !listening.lock.released)) lock.release().catch(() => {});
+    else listening.lock = lock;
+  } catch { /* low battery, or not allowed: the screen just sleeps as usual */ }
+}
+
+function stirred() {
+  listening.since = performance.now();
+  if (listening.on) justListen(false);
+}
+
+function settleDown(dt, now) {
+  if (!canFade()) stirred();
+  else if (!listening.on && now - listening.since > STILL * 1000) justListen(true);
+  const wanted = listening.on ? 1 : 0;
+  listening.amount += (wanted - listening.amount) * (1 - Math.exp(-dt / (listening.on ? 2.5 : .5)));
+  if (listening.on) listening.time += dt;
+}
+
+function watchForStirring() {
+  let x, y;
+  addEventListener('pointermove', e => {  // browsers also send these when only the page moved
+    if (e.clientX !== x || e.clientY !== y) stirred();
+    x = e.clientX; y = e.clientY;
+  }, true);
+  addEventListener('pointerdown', e => {  // a tap that brings the buttons back does nothing else
+    if (listening.on) {
+      e.stopPropagation();
+      document.body.classList.add('waking');
+      setTimeout(() => document.body.classList.remove('waking'), 500);
+    }
+    stirred();
+  }, true);
+  addEventListener('keydown', e => {
+    if (listening.on && e.key === 'Escape') e.stopPropagation();  // only stops listening; the next one gets up
+    stirred();
+  }, true);
+  for (const type of ['wheel', 'focusin']) addEventListener(type, stirred, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (listening.on) keepAwake(); });
 }
 
 // ---------- your awards ----------
@@ -921,10 +985,13 @@ function frame(now) {
       if (which.group.position.distanceTo(which.goal) < .002) which.group.position.copy(which.goal);
     }
   }
+  settleDown(dt, now);
   moveCamera(dt);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
-  dim.material.opacity = .62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3)))));
+  dim.material.opacity = Math.max(.62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3))))),
+                                  listening.amount > .01 ? .22 * listening.amount : 0);
+  dim.material.depthTest = listening.amount <= .01;  // the lights go down on everything, near things too
   knob.rotation.z += (knobTurn - knob.rotation.z) * ease;
   dim.visible = dim.material.opacity > 0;
   if (!calm) for (const { glow, light, base, depth, seed } of flickering) {
@@ -1059,7 +1126,10 @@ function listen() {
     e.preventDefault();
   });
   for (const which of boxes) $(which.kind).onclick = () => use(which);
-  for (const button of $('places').children) button.onclick = () => go(button.value);
+  for (const button of $('places').children) button.onclick = e => {
+    if (e.detail) button.blur();  // clicked, not chosen from the keyboard: don't leave the keyboard on it
+    go(button.value);
+  };
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
@@ -1088,6 +1158,7 @@ try {
   const lists = await turnTo('all');
   if (lists.albums.length) {
     $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
+    watchForStirring();
     listen();
     hangFrames().catch(console.warn);
     $('places').hidden = $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;

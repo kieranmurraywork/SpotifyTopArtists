@@ -2,7 +2,7 @@
 // (z = WALL_Z), the bar is across the far end (+x), and the armchair is in the near left corner (-x).
 // One unit is four inches, and y = 0 is the top of the sideboard.
 // Most of the light here is painted on rather than worked out for every frame: that is what keeps it smooth.
-export const ROOM = { left: -5.6, right: 30, door: -22, bar: 34, floor: -7.5, ceiling: 15.5 };
+export const ROOM = { left: -5.6, right: 30, door: -33, bar: 34, floor: -7.5, ceiling: 15.5 };
 
 export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   const wide = ROOM.bar - ROOM.door, deep = ROOM.right - ROOM.left, high = ROOM.ceiling - ROOM.floor;
@@ -46,12 +46,13 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   };
 
   const quarter = Math.PI / 2, wall = '#1c0b08';
+  const along = x => x - ROOM.door;  // place in the room → distance across the left wall's, floor's or ceiling's picture
   const up = y => ROOM.ceiling - y;  // height in the room → distance down a wall's picture
   // left wall, behind the records: across runs from the door to the bar
-  surface(wide, high, painted(wide, high, wall, [[23.5, up(5), 13, .15], [8, up(4), 9, .3], [47, up(5), 9, .2]], panelling),
+  surface(wide, high, painted(wide, high, wall, [[along(1.5), up(5), 13, .15], [along(-13), up(3), 10, .26], [along(25), up(5), 9, .2]], panelling),
           middle.x, middle.y, ROOM.left, 0, 0);
   // right wall: across runs from the bar to the door
-  surface(wide, high, painted(wide, high, wall, [[14, up(6), 9, .42], [28, up(6), 9, .42], [42, up(6), 9, .42]], panelling),
+  surface(wide, high, painted(wide, high, wall, [[14, up(6), 9, .42], [28, up(6), 9, .42], [42, up(6), 9, .42], [56, up(6), 9, .42]], panelling),
           middle.x, middle.y, ROOM.right, 0, Math.PI);
   // far wall, behind the bar: across runs from the left wall to the right
   surface(deep, high, painted(deep, high, wall, [[10, up(5), 11, .5], [18, up(6), 12, .55], [26, up(5), 11, .5]], panelling),
@@ -65,7 +66,8 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   }), ROOM.door, middle.y, middle.z, 0, quarter);
   // floorboards: across from the door to the bar, down from the left wall to the right
   surface(wide, deep, painted(wide, deep, '#140906',
-    [[24, 11, 12, .3], [8, 15, 8, .3], [44, 10, 7, .22], [44, 18, 7, .24], [44, 26, 7, .22], [28, 30, 12, .12]],
+    [[along(2), 11, 12, .3], [along(-11.5), 22, 11, .36], [along(22), 10, 7, .22], [along(22), 18, 7, .24], [along(22), 26, 7, .22],
+     [along(6), 31, 12, .14], [along(-22), 31, 10, .14]],
     (c, scale, w, h) => {
       for (let y = 0; y < h; y += 1.5 * scale) {
         c.fillStyle = `rgba(70,32,16,${.12 + Math.random() * .3})`; c.fillRect(0, y, w, 1.42 * scale);
@@ -76,16 +78,16 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
         c.filter = `blur(${scale}px)`; c.fillStyle = 'rgba(0,0,0,.75)';
         c.fillRect(x * scale, y * scale, dw * scale, dh * scale); c.filter = 'none';
       };
-      shade(15, 0, 17, 9.6); shade(46.5, 7, 6, 25);
+      shade(along(-7), 0, 17, 9.6); shade(along(-17.5), 13.5, 8, 8); shade(along(24.5), 7, 6, 25);
     }), middle.x, ROOM.floor, middle.z, -quarter, 0);
-  surface(wide, deep, painted(wide, deep, '#0d0504', [[48, 26, 9, .14], [48, 17, 9, .14], [48, 9, 9, .14]], (c, scale, w, h) => {
+  surface(wide, deep, painted(wide, deep, '#0d0504', [[along(26), 26, 9, .14], [along(26), 17, 9, .14], [along(26), 9, 9, .14]], (c, scale, w, h) => {
     c.fillStyle = '#070202'; for (let x = 4; x < w / scale; x += 8) c.fillRect(x * scale, 0, .9 * scale, h);
   }), middle.x, ROOM.ceiling, middle.z, quarter, 0);
 
   // strings of small bulbs, sagging along the left wall over the records
   const bulbs = [], wires = [];
   for (const [height, sag, offset] of [[3.2, .75, 0], [1.9, .6, 2.4]]) {
-    for (let span = -4; span < 6; span++) {
+    for (let span = -7; span < 7; span++) {
       const hang = t => new THREE.Vector3(offset + (span + t) * 5, height - sag * 4 * t * (1 - t), ROOM.left + .35);
       for (let i = 0; i < 24; i++) wires.push(hang(i / 24), hang((i + 1) / 24));
       for (let i = 2; i <= 24; i += 4) bulbs.push(hang(i / 24).add(new THREE.Vector3(0, -.1, 0)));
@@ -112,17 +114,17 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
     lamp.add(new THREE.Mesh(shade, tin), globe, line);
     lamp.position.set(x, y, z);
     scene.add(lamp);
-    glow(x, y - .6, z, size, .8);
+    glow(x, y - .6, z, size, .8, true);
   };
   pendant(2.2, 11.2, 5.5, 6);
   for (const z of [6, 13.5, 21]) pendant(26.5, 9, z, 6);
   // lamps on the right wall
-  for (const x of [20, 6, -8]) {
+  for (const x of [20, 6, -8, -22]) {
     const globe = new THREE.Mesh(bulb, hot);
     globe.scale.setScalar(1.3);
     globe.position.set(x, 6, ROOM.right - .8);
     scene.add(globe);
-    glow(x, 6, ROOM.right - 1.2, 5, .7);
+    glow(x, 6, ROOM.right - 1.2, 5, .7, true);
   }
 
   // the bar across the far end: a plain counter for now
@@ -141,4 +143,69 @@ export function buildRoom({ THREE, scene, box, drawn, wood, glow }) {
   const slab = new THREE.Mesh(new THREE.BoxGeometry(5.2, .5, 25), [side, plain({ color: 0x8a431d }), top, side, side, side]);
   slab.position.set(26.8, ROOM.floor + 10.25, 13.5);
   scene.add(counter, slab);
+}
+
+// The armchair in the near left corner, facing down the room, with a lamp on a table beside it.
+// Returns { chair, facing } (facing: radians from +z towards +x).
+export function buildArmchair({ THREE, scene, box, drawn, glow }) {
+  const facing = 1.76, chair = new THREE.Group();
+  const leather = drawn(256, 256, (c, w) => {
+    c.fillStyle = '#6a2516'; c.fillRect(0, 0, w, w);
+    for (let i = 0; i < 1400; i++) {
+      c.fillStyle = `rgba(${Math.random() < .5 ? '20,5,2' : '190,90,50'},${Math.random() * .1})`;
+      c.beginPath(); c.arc(Math.random() * w, Math.random() * w, 1 + Math.random() * 5, 0, 7); c.fill();
+    }
+  });
+  const skin = new THREE.MeshLambertMaterial({ map: leather, emissive: 0x150502 });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1c0d07 });
+  const roll = (radius, length, x, y, z, along) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 28), skin);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(along === 'z' ? Math.PI / 2 : 0, 0, along === 'x' ? Math.PI / 2 : 0);
+    chair.add(mesh);
+  };
+  // (y from the floor; the chair faces +z before it is turned)
+  box(6.2, 2.4, 6.6, 0, 2, .2, skin, chair);
+  box(5.4, 1.1, 6, 0, 3.7, .6, skin, chair);              // cushion
+  box(6.6, 6.6, 1.5, 0, 6, -3.1, skin, chair).rotation.x = -.14;
+  roll(.85, 6.6, 0, 9.3, -3.55, 'x');
+  for (const side of [-1, 1]) {
+    box(1.3, 4.2, 6.8, side * 3.5, 2.9, 0, skin, chair);
+    roll(.8, 6.9, side * 3.5, 5.1, 0, 'z');
+    for (const z of [-2.8, 2.8]) box(.5, .8, .5, side * 3.4, .4, z, dark, chair);
+  }
+  chair.position.set(-13.5, ROOM.floor, 12.5);
+  chair.rotation.y = facing;
+  chair.traverse(mesh => { mesh.castShadow = mesh.receiveShadow = false; });  // the lamp over the records doesn't reach it
+  scene.add(chair);
+
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshLambertMaterial({ emissive: 0x0c0302, map: drawn(512, 512, (c, w) => {
+    c.fillStyle = '#4a1712'; c.fillRect(0, 0, w, w);
+    for (const [r, colour] of [[250, '#8a5a30'], [238, '#3a100d'], [190, '#8a5a30'], [184, '#551c15'], [90, '#8a5a30'], [84, '#3a100d']]) {
+      c.fillStyle = colour; c.beginPath(); c.arc(w / 2, w / 2, r, 0, 7); c.fill();
+    }
+  }) }));
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(-10.5, ROOM.floor + .03, 12);
+  scene.add(rug);
+
+  const table = new THREE.Group(), round = (top, bottom, height, y, material) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, 32), material);
+    mesh.position.y = y;
+    table.add(mesh);
+  };
+  const lit = new THREE.MeshBasicMaterial({ map: drawn(8, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#c4702c'); g.addColorStop(.55, '#ffc878'); g.addColorStop(1, '#d9853a');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  }) });
+  round(1.9, 1.9, .25, 5, dark); round(.2, .2, 4.8, 2.5, dark); round(1.2, 1.4, .25, .15, dark);
+  round(.5, .7, .3, 5.3, dark); round(.12, .12, 2, 6.3, dark); round(1, 1.6, 1.9, 8, lit);
+  table.position.set(-13.4, ROOM.floor, 19);
+  scene.add(table);
+  glow(-13.4, .6, 19, 8, .4, true);
+  const light = new THREE.PointLight(0xff9a4c, 70, 24, 1.5);
+  light.position.set(-12.2, 2.8, 17.6);
+  scene.add(light);
+  return { chair, facing };
 }

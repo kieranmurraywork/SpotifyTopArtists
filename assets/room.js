@@ -5,7 +5,7 @@ const { THREE } = bundle;
 // same ?v= as this file, so the browser never mixes an old copy with a new one
 const { connect, player, fetchTracks, notice } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
-const { buildRoom, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
+const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -135,9 +135,9 @@ const glowTexture = drawn(128, 128, (c, w) => {
   c.fillStyle = g; c.fillRect(0, 0, w, w);
 });
 
-function glow(x, y, z, size, strength = 1) {
+function glow(x, y, z, size, strength = 1, inFront = false) {  // inFront: around a lamp, never cut by it
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTexture, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: strength }));
+    map: glowTexture, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: !inFront, opacity: strength }));
   sprite.position.set(x, y, z);
   sprite.scale.setScalar(size);
   scene.add(sprite);
@@ -153,9 +153,11 @@ function box(w, h, d, x, y, z, material, parent = scene) {
   return mesh;
 }
 
+let armchair;  // { chair, facing }
 const sideboard = new THREE.Group();  // what the records stand on; resize() sets how far it reaches
 function buildBar() {
   buildRoom({ THREE, scene, box, drawn, wood, glow });
+  armchair = buildArmchair({ THREE, scene, box, drawn, glow });
   const counterWood = wood('#2b160d', '#0d0502', 260);
   counterWood.wrapS = counterWood.wrapT = THREE.RepeatWrapping;
   counterWood.repeat.set(2, 2);
@@ -517,7 +519,8 @@ const onDeck = () => records.find(record => record.deckWanted);
 const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
 const PLACES = {  // what to say away from the records
-  door: ['The record room', 'Your top albums and songs, on the left'],
+  door: ['The record room', 'Your top albums and songs are on the left'],
+  chair: ['', 'Drag to look around. Click the records to get up.'],
 };
 function describe() {
   if (!current()) return;
@@ -534,7 +537,7 @@ function describe() {
   $('from').hidden = !(hand?.flipped && hand.tracks?.length);
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
-  $('hint').textContent = spot === 'door' ? 'Click the records to walk over to them.' : hand ? hand.flipped && hand.tracks?.length
+  $('hint').textContent = spot === 'door' ? 'Click the records to walk over to them, or the armchair to sit down.' : spot === 'chair' ? '' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
     : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
   $('deck').hidden = !playing;
@@ -781,8 +784,14 @@ const RECORDS_VIEW = 35;  // the field of view at the records: everything there 
 const spots = {
   door() {
     const wide = camera.aspect > 1.1, drift = calm ? 0 : 1;
-    return { ...lookFrom(-19.6 + sway.x * .5 * drift, 8 - sway.y * .3 * drift, 19 + sway.x * .5 * drift, wide ? 9 : 6, -.4, wide ? 5.5 : 2.5),
-             view: wide ? 52 : 68, near: 34, far: 110 };
+    return { ...lookFrom(-30.5 + sway.x * .5 * drift, 8 - sway.y * .3 * drift, 21 + sway.x * .5 * drift, wide ? 9 : 4, -1, wide ? 6 : 3.5),
+             view: wide ? 46 : 58, near: 44, far: 130 };
+  },
+  chair() {
+    const across = armchair.facing + .13 + looking.across, up = -.06 + looking.up;
+    const x = -12.7, y = 4.2, z = 12.4;  // sitting down
+    return { ...lookFrom(x, y, z, x + Math.sin(across) * Math.cos(up), y + Math.sin(up), z + Math.cos(across) * Math.cos(up)),
+             view: camera.aspect > 1.1 ? 56 : 74, near: 34, far: 110 };
   },
   records() {
     const around = calm ? 0 : sway.x * .12, up = .5 - (calm ? 0 : sway.y * .04);
@@ -792,6 +801,12 @@ const spots = {
   },
 };
 let spot = 'door';
+// Where you look from the armchair, in radians left/right and up/down of straight ahead, on its way to `to`
+const looking = { across: 0, up: 0, to: { across: 0, up: 0 } };
+function lookAround(across, up) {
+  looking.to.across = clamp(looking.to.across + across, -1.15, 1.15);
+  looking.to.up = clamp(looking.to.up + up, -.45, .4);
+}
 const glide = { from: null, done: 1 };  // from: the view you left
 
 function go(place) {
@@ -801,6 +816,7 @@ function go(place) {
                  near: scene.fog.near, far: scene.fog.far };
   glide.done = calm ? 1 : 0;
   spot = place;
+  if (place === 'chair') Object.assign(looking, { across: 0, up: 0, to: { across: 0, up: 0 } });
   describe();
 }
 
@@ -847,6 +863,8 @@ function moveCamera(dt) {
   const ease = 1 - Math.exp(-4 * dt);
   sway.x += (pointer.x - sway.x) * ease;
   sway.y += (pointer.y - sway.y) * ease;
+  const settle = 1 - Math.exp(-(calm ? 40 : 7) * dt);
+  for (const way of ['across', 'up']) looking[way] += (looking.to[way] - looking[way]) * settle;
   const view = spots[spot]();
   if (glide.done < 1) {
     glide.done = Math.min(1, glide.done + dt / 2.4);
@@ -900,10 +918,10 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, dial, sideboard, ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, dial, sideboard, ...(spot === 'door' ? [armchair.chair] : []), ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
-  if (spot !== 'records') return { any: true };
+  if (spot !== 'records') return { any: true, chair: ray.intersectObject(armchair.chair, true)[0]?.object === first.object };
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
@@ -928,7 +946,7 @@ function listen() {
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !e.isPrimary) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { y: e.clientY, x: e.clientX, from: 0, moved: false };
+    drag = { y: e.clientY, x: e.clientX, from: 0, moved: false, across: 0, down: 0 };
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') { pointer.x = e.clientX / innerWidth * 2 - 1; pointer.y = e.clientY / innerHeight * 2 - 1; }
@@ -937,6 +955,11 @@ function listen() {
       drag.moved = true;
       if (flicking()) reach({ clientX: drag.x, clientY: drag.y });
       drag.from = active.target;
+    }
+    if (drag.moved && spot === 'chair') {  // pull the room round
+      canvas.classList.add('dragging');
+      lookAround((e.clientX - drag.x - drag.across) * .0032, (e.clientY - drag.y - drag.down) * .0026);
+      drag.across = e.clientX - drag.x; drag.down = e.clientY - drag.y;
     }
     if (drag.moved && flicking()) {  // pull towards you = next record
       canvas.classList.add('dragging');
@@ -952,7 +975,7 @@ function listen() {
     if (moved) { if (flicking()) goTo(Math.round(active.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
-    if (spot !== 'records') { if (clicked.any) go('records'); return; }
+    if (spot !== 'records') { if (clicked.any) go(clicked.chair ? 'chair' : 'records'); return; }
     if (clicked.dial) turnBy(clicked.dial);
     else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
@@ -982,12 +1005,18 @@ function listen() {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
     const onButton = e.target.closest?.('button, a');
-    const place = { 1: 'door', 2: 'records' }[e.key];
+    const place = { 1: 'door', 2: 'records', 3: 'chair' }[e.key];
     if (place) { go(place); return; }
-    if (spot !== 'records' && !['p', 't'].includes(e.key)) {  // any flicking key walks over to the records
+    if (spot === 'chair') {
+      const turn = { ArrowLeft: [.22, 0], ArrowRight: [-.22, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key];
+      if (turn) { e.preventDefault(); lookAround(...turn); return; }
+      if (e.key === 'Escape') { go('records'); return; }
+    }
+    if (spot === 'door' && !['p', 't'].includes(e.key)) {  // any flicking key walks over to the records
       if (/^(Arrow|Home|End)/.test(e.key) || (!onButton && ['Enter', ' '].includes(e.key))) { e.preventDefault(); go('records'); }
       return;
     }
+    if (spot === 'chair' && !['p', 't'].includes(e.key)) return;
     if (['ArrowRight', 'ArrowDown'].includes(e.key)) step(1);
     else if (['ArrowLeft', 'ArrowUp'].includes(e.key)) step(-1);
     else if (e.key === 'Home') goTo(0);

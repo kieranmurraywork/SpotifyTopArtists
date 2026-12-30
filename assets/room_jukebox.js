@@ -15,7 +15,8 @@ function placeInWindow(away) {
 }
 
 // plainCover: draws a cover for { title, artist }. Returns the jukebox: group, playlists, position and target (as for
-// a box of records), current, show(playlists), move(dt, speed) and hit(object), the playlist a click landed on
+// a box of records), current, show(playlists), move(dt, speed), light(words) and scroll(dt) for the strip of
+// LEDs, and hit(object), the playlist a click landed on
 export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }) {
   const { wide, straight, deep } = JUKEBOX, half = wide / 2, tall = straight + half;
   const group = new THREE.Group(), front = deep / 2;
@@ -104,6 +105,45 @@ export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROO
                                                            depthWrite: false, blending: THREE.AdditiveBlending }), 0, .05, front + 2.5);
   pool.rotation.x = -Math.PI / 2;
 
+  // ---------- the strip of LEDs over the window ----------
+  // Words are drawn small, a pixel to an LED, and each pixel becomes a dot. They go round at a steady pace.
+  const ROWS = 14, DOT = 6, SEEN = 130, MOST = 1300, PACE = 26;  // SEEN: columns in view; MOST: the widest words; PACE: columns a second
+  const leds = plain({ color: 0xffffff }), led = { words: null, columns: SEEN, at: 0 };
+  add(new THREE.PlaneGeometry(4.74, .56), plain({ color: 0xb8803c }), 0, 10.13, front + .015);
+  add(new THREE.PlaneGeometry(4.66, 4.66 * ROWS / SEEN), leds, 0, 10.13, front + .025);
+  function light(words) {
+    if (led.words === words) return;
+    led.words = words;
+    const small = Object.assign(document.createElement('canvas'), { width: MOST, height: ROWS }).getContext('2d', { willReadFrequently: true });
+    small.font = '700 12px "Helvetica Neue", Arial, sans-serif';
+    let text = words;
+    while (small.measureText(text).width > MOST - 40) text = `${text.replace(/…$/, '').slice(0, -1).trimEnd()}…`;
+    const wide = Math.ceil(small.measureText(text).width), moves = wide > SEEN - 4;
+    led.columns = moves ? wide + 36 : SEEN;  // a gap before it comes round again
+    led.at = 0;
+    small.fillStyle = '#fff'; small.textBaseline = 'middle';
+    small.fillText(text, moves ? 3 : Math.round((SEEN - wide) / 2), ROWS / 2 + .5);
+    const lit = small.getImageData(0, 0, led.columns, ROWS).data;
+    leds.map?.dispose();
+    leds.map = drawn(led.columns * DOT, ROWS * DOT, (c, w, h) => {
+      c.fillStyle = '#0d0403'; c.fillRect(0, 0, w, h);
+      for (let y = 0; y < ROWS; y++) for (let x = 0; x < led.columns; x++) {
+        const bright = lit[(y * led.columns + x) * 4 + 3] / 255;
+        c.fillStyle = bright > .2 ? `rgba(255,${Math.round(70 + 80 * bright)},40,${Math.min(1, bright * 1.3)})` : '#260b07';
+        c.fillRect(x * DOT + 1, y * DOT + 1, DOT - 1, DOT - 1);
+      }
+    });
+    leds.map.wrapS = THREE.RepeatWrapping;
+    leds.map.repeat.x = SEEN / led.columns;
+    leds.needsUpdate = true;
+  }
+  function scroll(dt) {
+    if (led.columns === SEEN) return;
+    led.at = (led.at + dt * PACE) % led.columns;
+    leds.map.offset.x = led.at / led.columns;
+  }
+  light('');
+
   // ---------- the playlists ----------
   const square = new THREE.PlaneGeometry(1, 1), strip = plain({ color: 0xffffff });
   add(new THREE.PlaneGeometry(4.7, 1), strip, 0, 5.85, front + .02);
@@ -173,7 +213,7 @@ export function buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROO
       });
       layOut();
     },
-    say: writeStrip,
+    say: writeStrip, light, scroll,
     move(dt, speed) {
       if (jukebox.position === jukebox.target) return;
       jukebox.position += (jukebox.target - jukebox.position) * (1 - Math.exp(-speed * dt));

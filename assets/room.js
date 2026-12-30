@@ -9,6 +9,7 @@ const { buildRoom, buildArmchair, ROOM } = await import(`./room_bar.js${new URL(
 const { buildFurniture } = await import(`./room_furniture.js${new URL(import.meta.url).search}`);
 const { buildFrames, FRAMES } = await import(`./room_frames.js${new URL(import.meta.url).search}`);
 const { buildJukebox, JUKEBOX } = await import(`./room_jukebox.js${new URL(import.meta.url).search}`);
+const { buildIncense } = await import(`./room_incense.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -545,6 +546,9 @@ function describeJukebox() {
 }
 
 function describe() {
+  // (Spotify tells us the song a moment after it starts; until then, and whenever it is quiet, the strip is dark)
+  const singing = jukebox.playing && player.playing && player.song;
+  jukebox.light(singing ? `Now Playing: ${[player.artist, player.song].filter(Boolean).join(' - ')}` : '');
   if (!current()) return;
   document.body.dataset.spot = spot;
   for (const button of $('places').children) button.setAttribute('aria-pressed', button.value === spot);
@@ -960,6 +964,15 @@ async function hangFrames() {
   describe();
 }
 
+// ---------- incense ----------
+// One stick by the candles (resize() says where) and one on the bar, both clear of every cover from wherever you are
+let incense = [];
+function lightIncense() {
+  incense = [{ size: .62 }, { size: 1.35, body: 2.4 }].map((look, seed) => buildIncense({ THREE, scene, glow, seed, ...look }));
+  incense[1].group.position.set(26, ROOM.floor + 10.5, 16.3);
+  incense.forEach(({ tip }, i) => flickering.push({ glow: tip, base: .6, depth: .35, seed: 3 + i * 5 }));
+}
+
 // ---------- the jukebox ----------
 const NO_PLAYLISTS = {
   loading: 'Fetching your playlists…',
@@ -1031,7 +1044,9 @@ function resize() {
     shown.position.set(4.6, .5, -1.5);  // its bottom edge
     stand.position.set(4.6, .25, -1.45);
     dial.position.set(2.4, 0, -.9);
+    incense[0].group.position.set(6.8, 0, -2.6);
   } else {
+    incense[0].group.position.set(2.5, 0, -2.9);
     distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
     focus.set(0, -.1, 1);
     albums.goal.set(active === albums ? 0 : -4.7, 0, 0);
@@ -1093,7 +1108,9 @@ function frame(now) {
   }
   settleDown(dt, now);
   jukebox.move(dt, calm ? 40 : 11);
+  if (!calm) jukebox.scroll(dt);
   moveCamera(dt);
+  for (const each of incense) each.drift(calm ? null : now / 1000, camera);
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
   dim.material.opacity = Math.max(.62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3))))),
@@ -1275,6 +1292,7 @@ function listen() {
 buildBar();
 buildTurntable();
 buildDial();
+lightIncense();
 jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();
 addEventListener('resize', resize);

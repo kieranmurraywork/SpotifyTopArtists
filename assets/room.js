@@ -527,6 +527,7 @@ const PLACES = {  // what to say away from the records
   chair: ['', 'Drag to look around. Click the records to get up.'],
   frames: ['Your listening, all time', 'Click anywhere else to go back'],
 };
+const pauseWord = () => (player.ended ? 'Play again' : player.playing ? 'Pause' : 'Play');
 const count = (n, thing) => `${n.toLocaleString('en-GB')} ${thing}${n === 1 ? '' : 's'}`;
 function describeJukebox() {
   const list = jukebox.current;
@@ -539,6 +540,8 @@ function describeJukebox() {
   $('juke-previous').disabled = list.index === 0;
   $('juke-next').disabled = list.index === jukebox.playlists.length - 1;
   $('juke-spotify').href = list.link;
+  $('juke-play').textContent = list === jukebox.playing ? pauseWord() : 'Play';
+  $('juke-shuffle').setAttribute('aria-pressed', player.shuffle);
 }
 
 function describe() {
@@ -558,10 +561,19 @@ function describe() {
   $('spotify').hidden = !((hand || record === playing) && record.link);
   if (record.link) $('spotify').href = record.link;
   $('hint').textContent = spot === 'door' ? `Click the records to walk over to them, or the armchair to sit down.${frames ? ' Your awards are by the bar.' : ''} The jukebox in the far corner has your playlists.`
-    : spot === 'jukebox' ? (jukebox.current ? 'Scroll, drag or use the arrow keys to flick through your playlists.' : '') : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
+    : spot === 'jukebox' ? (jukebox.current ? 'Scroll, drag or use the arrow keys to flick through your playlists. Click the one in the middle to play it.' : '') : spot !== 'records' ? '' : hand ? hand.flipped && hand.tracks?.length
     ? 'Click a track to play from there. Click anywhere else on the sleeve to flip it back.'
     : 'Click the record to flip it over, or the turntable to play it. Click anywhere else to put it back.' : FLICK_HINT;
-  $('deck').hidden = !playing;
+  $('deck').hidden = !playing && !jukebox.playing;
+  $('take-off').textContent = playing ? 'Take off' : 'Stop';
+  if (!playing && jukebox.playing) {
+    const { name } = jukebox.playing;
+    $('deck-title').textContent = player.song || name;
+    $('deck-artist').textContent = player.song ? `${player.artist} · ${name}` : 'On the jukebox';
+    $('back-track').hidden = $('skip').hidden = !player.canSkip;
+    $('pause').textContent = pauseWord();
+    $('pause').disabled = false;
+  }
   if (playing) {
     $('deck-title').textContent = player.song || playing.title;
     $('deck-artist').textContent = player.song ? `${player.artist} · ${playing.title}` : playing.artist;
@@ -644,6 +656,7 @@ function putOn(from = 0) {  // the record in your hands goes on; one already the
   const record = inHand();
   if (!record) return;
   takeOff();
+  stopPlaylist();
   player.prepare();
   record.deckWanted = true;
   record.flipped = false;
@@ -665,6 +678,10 @@ const chosenTrack = () => ($('from').hidden ? 0 : Number($('from').value));
 
 function playOrPause() {
   if (inHand()) putOn(chosenTrack());
+  else if (jukebox.playing) {
+    player.prepare();
+    if (player.ended || !player.toggle()) startPlaylist(jukebox.playing);
+  }
   else if (onDeck() && (needleDown() || player.ended)) {
     player.prepare();
     if (player.ended) { player.stop(); onDeck().from = 0; }  // the arm goes back over and starts it again
@@ -972,6 +989,27 @@ function turnJukebox(to) {
   describe();
 }
 
+// One thing plays at a time: a playlist takes the record off, and a record stops the playlist (putOn)
+function startPlaylist(list) {
+  if (list.songs === 0) { notice("This playlist is empty, so there's nothing to play."); return; }
+  takeOff();
+  stopPlaylist();
+  player.prepare();
+  jukebox.playing = list;
+  player.start({ uri: list.uri, songs: list.songs, list: true });
+}
+function stopPlaylist() {
+  if (!jukebox.playing) return;
+  jukebox.playing = null;
+  player.stop();
+}
+function playCurrentList() {  // the one in the middle: start it, or pause it if it is already on
+  const list = jukebox.current;
+  if (!list) return;
+  if (list === jukebox.playing) playOrPause(); else startPlaylist(list);
+}
+function stopMusic() { if (jukebox.playing) stopPlaylist(); else takeOff(); }
+
 const pointer = { x: 0, y: 0 }, sway = { x: 0, y: 0 };
 let distance = 10;
 const focus = new THREE.Vector3();
@@ -1140,7 +1178,7 @@ function listen() {
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
     if (spot === 'frames') { if (clicked.place !== 'frames') go(cameFrom); return; }
-    if (spot === 'jukebox') { if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
+    if (spot === 'jukebox') { if (clicked.playlist && clicked.playlist === jukebox.current) playCurrentList(); else if (clicked.playlist) turnJukebox(clicked.playlist.index); return; }
     if (spot !== 'records') { if (clicked.place) go(clicked.place); return; }
     if (clicked.dial) turnBy(clicked.dial);
     else if (clicked.deck) playOrPause();
@@ -1181,6 +1219,8 @@ function listen() {
       const at = Math.round(jukebox.target);
       const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: Infinity }[e.key];
       if (to !== undefined) { e.preventDefault(); turnJukebox(to); return; }
+      if (e.key === 's') { player.shuffle = !player.shuffle; return; }
+      if (!onButton && ['Enter', ' '].includes(e.key) || e.key === 'p' && !onDeck() && !jukebox.playing) { e.preventDefault(); playCurrentList(); return; }
     }
     if (spot === 'chair') {
       const turn = { ArrowLeft: [.22, 0], ArrowRight: [-.22, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key];
@@ -1202,7 +1242,7 @@ function listen() {
     else if (e.key === ']') turnBy(1);
     else if (e.key === 'f') flip();
     else if (e.key === 'p') playOrPause();
-    else if (e.key === 't') takeOff();
+    else if (e.key === 't') stopMusic();
     else if (!onButton && (e.key === 'Enter' || e.key === ' ')) pull();
     else return;
     e.preventDefault();
@@ -1214,6 +1254,8 @@ function listen() {
   };
   $('juke-previous').onclick = () => turnJukebox(Math.round(jukebox.target) - 1);
   $('juke-next').onclick = () => turnJukebox(Math.round(jukebox.target) + 1);
+  $('juke-play').onclick = playCurrentList;
+  $('juke-shuffle').onclick = () => { player.shuffle = !player.shuffle; };
   const showNeedle = () => $('needle').setAttribute('aria-pressed', player.needleSound);
   $('needle').onclick = () => { player.needleSound = !player.needleSound; showNeedle(); };
   showNeedle();
@@ -1224,7 +1266,7 @@ function listen() {
   $('flip').onclick = flip;
   $('play').onclick = () => putOn(chosenTrack());
   $('pause').onclick = playOrPause;
-  $('take-off').onclick = takeOff;
+  $('take-off').onclick = stopMusic;
   $('skip').onclick = player.next;
   $('back-track').onclick = player.back;
 }
@@ -1233,7 +1275,7 @@ function listen() {
 buildBar();
 buildTurntable();
 buildDial();
-jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '' });
+jukebox = Object.assign(buildJukebox({ THREE, scene, drawn, write, glow, plainCover, ROOM }), { status: '', playing: null });  // playing: the playlist that is on
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);

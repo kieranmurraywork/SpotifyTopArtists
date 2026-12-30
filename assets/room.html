@@ -19,7 +19,7 @@
   body:not([data-spot=jukebox]) #juke { display: none; }
   #boxes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
-  #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #boxes button[aria-pressed=true], #juke-shuffle[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
   #controls, #juke { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -38,7 +38,7 @@
   #deck-artist { opacity: .75; }
   #deck div { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
   #deck button { padding: 6px 12px; }
-  #play { background: #a85a1ecc; border-color: #ffc27a; }
+  #play, #juke-play { background: #a85a1ecc; border-color: #ffc27a; }
   #notice { margin: 0; font-size: .8rem; line-height: 1.35; background: #0b0706cc; border-radius: 10px; padding: 6px 10px; }
   @media (max-width: 700px) {  /* leave the screen to the records */
     #hint { display: none; }
@@ -109,6 +109,8 @@
   </div>
   <div id="juke" hidden>
     <button id="juke-previous">← Previous</button>
+    <button id="juke-play">Play</button>
+    <button id="juke-shuffle" aria-pressed="false">Shuffle</button>
     <a id="juke-spotify" class="button" target="_blank" rel="noopener">Open on Spotify</a>
     <button id="juke-next">Next →</button>
   </div>

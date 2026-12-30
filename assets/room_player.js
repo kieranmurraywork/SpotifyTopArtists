@@ -46,12 +46,13 @@ export async function connect() {
 // ---------- Spotify's player, in this tab ----------
 let sdk = null, device = null, deviceReady;      // deviceReady: a promise, once the player is being opened
 let song = null;                                 // { index, position, duration, at, last } from Spotify's last message
-let album = null;                                // { uri, tracks, heard }: what the turntable asked for
+let album = null;                                // { uri, tracks, heard }: what the turntable or the jukebox (list: true) asked for
+let pausing = null;                              // the last stop, which has to be over before the next start
 let turn = 0;                                    // goes up with every start and stop, so late answers are ignored
 let elsewhere = false;                           // playback was moved to another device
 
 const WHY_SILENT = {
-  disconnected: 'Connect Spotify to hear your records.',
+  disconnected: 'Connect Spotify to hear anything.',
   elsewhere: 'Records only make a sound on the computer running the app.',
   unavailable: 'No Spotify app is set up, so records are silent.',
   offline: "Couldn't reach Spotify, so records are silent for now.",
@@ -106,8 +107,8 @@ async function ask(path, body) {
   } catch { throw new Error("Couldn't reach Spotify. Press Play to try again."); }
   if (response.ok) return;
   throw new Error({ 401: 'Spotify refused the login. Reload the page to try again.',
-                    403: "Spotify wouldn't play this record. It needs Premium, and the album has to be available where you are.",
-                    404: "Spotify couldn't find this record or the player. Press Play to try again.",
+                    403: "Spotify wouldn't play this. It needs Premium, and the music has to be available where you are.",
+                    404: "Spotify couldn't find this, or the player. Press Play to try again.",
                     429: 'Spotify is asking for a short break. Try again in a minute.' }[response.status]
                   ?? "Spotify had a problem playing this. Press Play to try again.");
 }
@@ -129,6 +130,7 @@ function heard(state) {
     album.tracks[0].uri = now.uri;
     index = 0;
   }
+  // (a playlist's tracks aren't looked up, so for those the index stays -1)
   const same = album.single ? index === 0 : !state.context?.uri || state.context.uri === album.uri;
   if (!album.heard && !same) return;  // still the music from before this record
   const wasLast = song?.last;
@@ -141,10 +143,11 @@ function heard(state) {
   if (!state.paused) album.heard = true;
   elsewhere = false;
   song = { index, position: state.position, duration: state.duration, at: performance.now(),
+           first: album.list ? state.track_window.previous_tracks?.length === 0 : index === 0,
            last: album.tracks.length ? index === album.tracks.length - 1 : !state.track_window.next_tracks.length };
   player.playing = album.heard ? !state.paused : player.playing;
   player.song = now.name;
-  player.artist = now.artists.map(artist => artist.name).join(', ');
+  player.artist = (now.artists ?? []).map(artist => artist.name).join(', ');
   player.changed();
 }
 
@@ -193,6 +196,12 @@ function dropNeedle() {  // resolves once it is silent again
   });
 }
 
+// Whether the jukebox plays in a random order. Records always play in theirs.
+const shuffle = {
+  get on() { try { return localStorage.getItem('jukebox-shuffle') === 'on'; } catch { return false; } },
+  set on(wanted) { try { localStorage.setItem('jukebox-shuffle', wanted ? 'on' : 'off'); } catch { /* not remembered */ } },
+};
+
 // What is playing. The room draws from these fields and calls these functions.
 export const player = {
   playing: false,
@@ -224,6 +233,15 @@ export const player = {
     if (!wanted) landing?.stop();
   },
 
+  get shuffle() { return shuffle.on; },
+  set shuffle(wanted) {
+    shuffle.on = wanted;
+    if (album?.list && album.asked && !elsewhere) {  // the song that is on carries on; what follows changes
+      ask(`/shuffle?state=${wanted}&device_id=${device}`).catch(error => notice(error.message));
+    }
+    player.changed();
+  },
+
   // Say which track a record will start from, before the arm goes over
   cue(tracks = [], from = 0) {
     const length = list => list.reduce((sum, track) => sum + track.ms, 0);
@@ -231,20 +249,23 @@ export const player = {
   },
 
   // The needle is down: play the record from that track on. Without Spotify it turns silently.
+  // A playlist from the jukebox ({ uri, list: true, songs: how many }) starts without a needle, at a random song if shuffled.
   async start(record, from = 0) {
     const mine = ++turn;
     Object.assign(player, { playing: true, ended: false, song: '', artist: '' });
     song = null; elsewhere = false; album = null;
     player.changed();
-    const quiet = dropNeedle();
-    if (status !== 'connected') { notice(WHY_SILENT[status]); return; }
+    const quiet = record.list ? null : dropNeedle();
+    if (status !== 'connected') { if (record.list) stopped(WHY_SILENT[status]); else notice(WHY_SILENT[status]); return; }
     if (!record.uri) { stopped("This record isn't on Spotify any more, so it can't be played."); return; }
     const [ready, tracks] = await Promise.all([
-      openPlayer(), record.single ? [{ uri: record.uri, name: record.title, ms: 0 }] : fetchTracks(record.uri)]);
+      openPlayer(), record.list ? [] : record.single ? [{ uri: record.uri, name: record.title, ms: 0 }] : fetchTracks(record.uri)]);
     await quiet;
+    await pausing;
     if (mine !== turn) return;
     if (!ready) { player.playing = false; player.changed(); return; }  // openPlayer said why
-    album = { uri: record.uri, single: record.single, tracks, heard: false, asked: 0 };
+    album = { uri: record.uri, single: record.single, list: record.list, tracks, heard: false, asked: 0 };
+    if (record.list && shuffle.on) from = Math.floor(Math.random() * (record.songs || 1));
     try {
       await ask(`/play?device_id=${device ?? ready}`, record.single ? { uris: [record.uri], position_ms: 0 }
         : { context_uri: record.uri, offset: { position: from }, position_ms: 0 });
@@ -254,15 +275,15 @@ export const player = {
       if (mine === turn) { album = null; stopped(error.message); }
       return;
     }
-    try {  // a record plays in order, once; if Spotify won't say so, it still plays
-      await ask(`/shuffle?state=false&device_id=${device ?? ready}`);
+    try {  // a record plays in order, and everything plays once; if Spotify won't say so, it still plays
+      await ask(`/shuffle?state=${Boolean(record.list && shuffle.on)}&device_id=${device ?? ready}`);
       await ask(`/repeat?state=off&device_id=${device ?? ready}`);
     } catch (error) { console.warn(error); }
   },
 
   // Pause or carry on. False if there is nothing to carry on with: start the record again.
   toggle() {
-    if (status !== 'connected') { player.playing = !player.playing; player.changed(); return true; }
+    if (!album && status !== 'connected') { player.playing = !player.playing; player.changed(); return true; }
     if (!album) return false;
     if (elsewhere) {
       ask('', { device_ids: [device], play: true }).catch(error => stopped(error.message));
@@ -277,7 +298,7 @@ export const player = {
   stop() {
     turn++;
     landing?.stop();
-    if (album) sdk?.pause();
+    if (album) pausing = Promise.resolve(sdk?.pause()).catch(() => {});
     album = song = null;
     Object.assign(player, { playing: false, ended: false, cued: 0, song: '', artist: '' });
     player.changed();
@@ -291,7 +312,7 @@ export const player = {
   back() {  // like any player: to the start of the song first, then to the one before
     if (!player.canSkip || !song) return;
     const position = song.position + (player.playing ? performance.now() - song.at : 0);
-    if (position > 3000 || song.index === 0) sdk.seek(0); else sdk.previousTrack();
+    if (position > 3000 || song.first) sdk.seek(0); else sdk.previousTrack();
   },
 };
 

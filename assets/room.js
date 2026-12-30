@@ -624,7 +624,7 @@ function describe() {
   jukebox.light(singing ? `Now Playing: ${[player.artist, player.song].filter(Boolean).join(' - ')}` : '');
   if (!current()) return;
   document.body.dataset.spot = spot;
-  for (const button of $('places').children) button.setAttribute('aria-pressed', button.value === spot);
+  $('place').value = spot;  // at the bar, which only the way round goes to, that is "Go to…"
   const record = current(), hand = inHand(), playing = onDeck();
   describeJukebox();
   if (PLACES[spot]) message(...PLACES[spot]);
@@ -1082,7 +1082,7 @@ async function hangFrames(wanted) {
   frames = buildFrames({ THREE, scene, drawn, write }, found, wanted);
   $('awards').setAttribute('aria-label', listeningIn(wanted));
   $('awards').replaceChildren(...frames.words.map(words => Object.assign(document.createElement('li'), { textContent: words })));
-  $('to-frames').hidden = false;
+  $('to-frames').hidden = $('to-frames').disabled = false;
   describe();
 }
 
@@ -1393,7 +1393,7 @@ function listen() {
   }, { passive: false });
 
   addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select') && !(e.target === $('place') && /^[1-9]$/.test(e.key))) return;
     const onButton = e.target.closest?.('button, a');
     const place = { 1: 'door', 2: 'records', 3: 'chair', 5: 'jukebox', 6: 'window', 7: 'globe' }[e.key];
     if (place) { go(place); return; }
@@ -1432,9 +1432,13 @@ function listen() {
     e.preventDefault();
   });
   for (const which of boxes) $(which.kind).onclick = () => use(which);
-  for (const button of $('places').children) button.onclick = e => {
-    if (e.detail) button.blur();  // clicked, not chosen from the keyboard: don't leave the keyboard on it
-    go(button.value);
+  $('place').onchange = () => {
+    if (!$('place').matches(':focus-visible')) $('place').blur();  // clicked, not chosen from the keyboard: don't leave the keyboard on it
+    go($('place').value);
+  };
+  $('to-door').onclick = e => {
+    if (e.detail) $('to-door').blur(); else $('place').focus();  // it goes away at the door
+    go('door');
   };
   $('juke-previous').onclick = () => turnJukebox(Math.round(jukebox.target) - 1);
   $('juke-next').onclick = () => turnJukebox(Math.round(jukebox.target) + 1);

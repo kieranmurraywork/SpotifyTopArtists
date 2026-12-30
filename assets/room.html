@@ -15,8 +15,9 @@
   #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 48px 16px 18px; text-align: center;
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button, #panel select { pointer-events: auto; }
-  #places { position: fixed; top: 16px; left: 160px; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(450px, max(170px, calc(100vw - 540px))); }
-  #places button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
+  #place { position: fixed; top: 16px; left: 160px; }
+  #to-door { position: fixed; bottom: 18px; left: 16px; }
+  body[data-spot=door] #to-door { display: none; }
   body:not([data-spot=records]) :is(#boxes, #controls) { display: none; }
   body:not([data-spot=jukebox]) #juke { display: none; }
   body:not([data-spot=window]) #view { display: none; }
@@ -44,9 +45,12 @@
   #deck button { padding: 6px 12px; }
   #play, #juke-play { background: #a85a1ecc; border-color: #ffc27a; }
   #notice { margin: 0; font-size: .8rem; line-height: 1.35; background: #0b0706cc; border-radius: 10px; padding: 6px 10px; }
+  @media (max-width: 1100px) {  /* no room beside the words and buttons: a row of their own under them */
+    #places { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+    #place, #to-door { position: static; }
+  }
   @media (max-width: 700px) {  /* leave the screen to the records */
     #hint { display: none; }
-    #places { position: static; max-width: none; justify-content: center; margin-bottom: 8px; }
     #title, #detail, #deck p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #title { font-size: 1.1rem; }
     #music { max-width: 200px; top: 12px; }
@@ -86,15 +90,6 @@
   <p id="notice" role="status" hidden></p>
 </div>
 <div id="panel">
-  <div id="places" role="group" aria-label="Where you are" hidden>
-    <button value="door">Door</button>
-    <button value="records">Records</button>
-    <button value="chair">Armchair</button>
-    <button value="frames" id="to-frames" hidden>Awards</button>
-    <button value="jukebox">Jukebox</button>
-    <button value="window">Window</button>
-    <button value="globe">Whisky</button>
-  </div>
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>
@@ -131,6 +126,19 @@
     <button name="weather" value="rain">Rain</button>
   </div>
   <p id="hint" hidden>Scroll, drag or use the arrow keys to flick. Click a record to pull it out, or the other box to use that one.</p>
+  <div id="places" hidden>
+    <select id="place" aria-label="Where to go">
+      <option value="bar" hidden disabled>Go to…</option>
+      <option value="door">Door</option>
+      <option value="records">Records</option>
+      <option value="chair">Armchair</option>
+      <option value="frames" id="to-frames" hidden disabled>Awards</option>
+      <option value="jukebox">Jukebox</option>
+      <option value="window">Window</option>
+      <option value="globe">Whisky</option>
+    </select>
+    <button id="to-door">Back to the door</button>
+  </div>
 </div>
 <script type="module" src="/assets/room.js?v={{version}}"></script>
 </body>

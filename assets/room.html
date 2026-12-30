@@ -14,7 +14,7 @@
            background: linear-gradient(transparent, #0b0706e6 55%); pointer-events: none; }
   #panel a, #panel button { pointer-events: auto; }
   #boxes { display: inline-flex; gap: 6px; margin-bottom: 8px; }
-  #boxes button { padding: 5px 14px; font-size: .8rem; }
+  #boxes button, #boxes select { padding: 5px 14px; font-size: .8rem; }
   #boxes button[aria-pressed=true] { background: #f0a950; border-color: #f0a950; color: #1a0f08; }
   #title { font-size: 1.3rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
   #detail { margin: 4px 0 12px; opacity: .8; min-height: 1.3em; }
@@ -72,6 +72,7 @@
   <div id="boxes" role="group" aria-label="Box" hidden>
     <button id="albums" aria-pressed="true">Albums</button>
     <button id="songs" aria-pressed="false">Songs</button>
+    <select id="year" aria-label="Year"><option value="all">All time</option></select>
   </div>
   <div aria-live="polite">
     <h1 id="title">Fetching your records…</h1>

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import nicegui
 import pandas as pd
+from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 
 import dashboard_stats
@@ -34,15 +35,15 @@ def _first_plays(history, items, column, listed_under):
     return {key: f"{day.day} {day:%B %Y}" for key, day in days.items()}
 
 
-def box_records(history, kind, n=None, look_up=missing_covers.look_up):
-    """The records in the "albums" or "songs" box, most played first: [{"rank", "title", "artist",
+def box_records(history, kind, n=None, year="all", look_up=missing_covers.look_up):
+    """The records in the "albums" or "songs" box for a year (or "all"), most played first: [{"rank", "title", "artist",
     "plays", "first_played", "cover" (url or None), "link" (Spotify page or None), "uri" (what to
-    play: the album's, or the song's; or None)}]. Asks Spotify only for covers that aren't saved
-    yet; without Spotify those stay None."""
+    play: the album's, or the song's; or None)}]. "plays" are that year's, "first_played" is the
+    first ever. Asks Spotify only for covers that aren't saved yet; without Spotify those stay None."""
     if history.empty:
         return []
     size, column, listed_under = BOXES[kind]
-    items = dashboard_stats.top_items(history, kind, "all", n or size)
+    items = dashboard_stats.top_items(history, kind, year, n or size)
     uris = [item["uri"] for item in items if item["uri"]]
     covers = spotify_lookup.cached_track_covers(uris)
     missing = [uri for uri in uris if uri not in covers]
@@ -56,6 +57,21 @@ def box_records(history, kind, n=None, look_up=missing_covers.look_up):
              "link": spotify_lookup.uri_to_link(playable[item["uri"]]) if item["uri"] in playable else None,
              "uri": playable.get(item["uri"])}
             for rank, item in enumerate(items, start=1)]
+
+
+def years(history):
+    """Every year with streams in it, newest first, as the dashboard counts them (UTC)."""
+    return sorted(history["ts"].str[:4].unique().tolist(), reverse=True)
+
+
+def shelves(history, year="all", saved_only=False):
+    """What the room shows for a year: {"years", "albums", "songs"}. saved_only answers at once,
+    leaving out covers (and album links) that would have to be fetched. None for an unknown year."""
+    known = years(history)
+    if year != "all" and year not in known:
+        return None
+    look_up = (lambda kind, uris: None) if saved_only else missing_covers.look_up
+    return {"years": known} | {kind: box_records(history, kind, year=year, look_up=look_up) for kind in BOXES}
 
 
 def tracklist(album_uri, get_client=missing_covers.quick_client):
@@ -82,11 +98,13 @@ def attach(app):
         return (ASSETS / "room.html").read_text(encoding="utf-8").replace("{{version}}", version)
 
     @app.get("/room/crate.json")
-    def room_crate():  # not async: FastAPI runs it in a worker thread, so other pages stay responsive
+    def room_crate(year: str = "all", saved_only: bool = False):  # not async: FastAPI runs it in a worker thread, so other pages stay responsive
         if not SpotifyStreamingHistory.has_history():
-            return {kind: [] for kind in BOXES}
-        history = SpotifyStreamingHistory.load_history()
-        return {kind: box_records(history, kind) for kind in BOXES}
+            return {"years": []} | {kind: [] for kind in BOXES}
+        found = shelves(SpotifyStreamingHistory.load_history(), year, saved_only)
+        if found is None:
+            raise HTTPException(404, "No streams that year.")
+        return found
 
     @app.get("/room/tracks.json")
     def room_tracks(album: str):

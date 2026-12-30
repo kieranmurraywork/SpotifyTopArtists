@@ -3,7 +3,7 @@
 import bundle from '/room-lib/index.js';
 const { THREE } = bundle;
 // same ?v= as this file, so the browser never mixes an old copy with a new one
-const { connect, player, fetchTracks } = await import(`./room_player.js${new URL(import.meta.url).search}`);
+const { connect, player, fetchTracks, notice } = await import(`./room_player.js${new URL(import.meta.url).search}`);
 
 const SLEEVE = 3.1, THICK = 0.045, SPACING = 0.07;
 const FRONT_GAP = 1.4, BACK_GAP = 0.6;        // room for flicked records to fall forward, and to lean back
@@ -83,8 +83,8 @@ const backCover = record => drawn(BACK, BACK, (c, w, h) => {
   let y = write(c, record.title, edge, 60, inner, 56, 700, 2);
   c.globalAlpha = .75; y = write(c, record.artist, edge, y + 4, inner, 36, 400, 1) + 26;
   line(y); y += 24;
-  for (const [column, value, label] of [[0, `Number ${record.rank}`, `in your all-time top ${record.box.kind}`],
-                                        [1, plays(record), 'since you first heard it'],
+  for (const [column, value, label] of [[0, `Number ${record.rank}`, record.year === 'all' ? `in your all-time top ${record.box.kind}` : `in your top ${record.box.kind} of ${record.year}`],
+                                        [1, plays(record), record.year === 'all' ? 'since you first heard it' : `in ${record.year}`],
                                         [2, record.first_played, 'first played']]) {
     const x = edge + column * inner / 3;
     c.globalAlpha = 1; write(c, value, x, y, inner / 3 - 24, 32, 650, 1);
@@ -230,11 +230,25 @@ function buildBar() {
 // Two boxes: 12" albums, and 7" singles. A box and everything in it is drawn at the album size, then
 // scaled by `scale`. position is the record we're on (fractions = mid-flick), on its way to target.
 const newBox = (kind, slots, scale, name) => ({ kind, slots, scale, name, records: [], position: 0, target: 0,
-                                                group: new THREE.Group(), goal: new THREE.Vector3(), front: 0, sign: null });
+                                                group: new THREE.Group(), goal: new THREE.Vector3(), front: 0, sign: null,
+                                                stock: 0, next: null });  // stock: 1 full, 0 sunk out of sight; next: what to fill it with
 const albums = newBox('albums', 25, 1, 'ALBUMS'), songs = newBox('songs', 50, .58, 'SONGS');
 const boxes = [albums, songs];
 let active = albums;
-let records = [];  // everything, in both boxes
+let records = [];  // everything: both boxes, and a record still out from a year we turned away from (`gone`)
+let year = 'all';
+
+function paintSign(which) {
+  which.sign.map?.dispose();
+  which.sign.map = drawn(1024, 256, (c, w, h) => {
+    c.fillStyle = '#2a1406'; c.globalAlpha = .82; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '800 150px "Arial Narrow", Impact, sans-serif';
+    const words = `TOP ${which.records.length} ${which.name}`;
+    c.fillText(year === 'all' ? words : `${words} ${year}`, w / 2, h / 2, w - 60);
+  });
+  which.sign.opacity = 1;
+  which.sign.needsUpdate = true;
+}
 
 function buildCrate(which) {
   const { slots, group: crate } = which;
@@ -253,13 +267,8 @@ function buildCrate(which) {
   }
   for (const x of [-1, 1]) for (const z of [-1, 1])
     box(.2, 1.62, .2, x * (inner / 2 - .02), .82, z * (depth / 2 - .02), post, crate);
-  const stencil = drawn(1024, 256, (c, w, h) => {
-    c.fillStyle = '#2a1406'; c.globalAlpha = .82; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '800 150px "Arial Narrow", Impact, sans-serif';
-    c.fillText(`TOP ${which.records.length} ${which.name}`, w / 2, h / 2, w - 60);
-  });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .65),
-                              new THREE.MeshLambertMaterial({ map: stencil, transparent: true }));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .65), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0 }));
+  which.sign = sign.material;
   sign.position.set(0, 1.26, depth / 2 + t + .004);
   crate.add(sign);
   scene.add(crate);
@@ -282,23 +291,147 @@ function buildRecord(data, index, home) {
   record.pivot.add(record.sleeve);
   scene.add(record.pivot);
 
-  const show = texture => { front.map = front.emissiveMap = texture; front.needsUpdate = true; };
-  if (!data.cover) { show(plainCover(record)); return record; }
+  loadCover(record);
+  return record;
+}
+
+function loadCover(record) {
+  const { front, back, edge } = record;
+  const show = texture => {
+    if (record.thrownAway) { texture.dispose(); return; }
+    front.map?.dispose();
+    front.map = front.emissiveMap = texture;
+    front.needsUpdate = true;
+  };
+  if (!record.cover) { show(plainCover(record)); return; }
   // singles start with Spotify's smaller picture of the cover; pull() fetches the full one
-  const picture = record.single ? data.cover.replace('ab67616d0000b273', 'ab67616d00001e02') : data.cover;
-  record.sharp = picture === data.cover;
+  const picture = record.single ? record.cover.replace('ab67616d0000b273', 'ab67616d00001e02') : record.cover;
+  record.sharp = picture === record.cover;
   new THREE.TextureLoader().setCrossOrigin('anonymous').load(picture, texture => {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
-    show(texture);
     const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
     c.drawImage(texture.image, 0, 0, 1, 1);  // the cover's average colour, for the spine, back and label
     const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
     record.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
     edge.color.copy(record.color);
     if (!back.map) back.color.copy(record.color);
+    if (record.sharp && picture !== record.cover) texture.dispose();  // the full one got here first
+    else show(texture);
   }, undefined, () => show(plainCover(record)));
-  return record;
+}
+
+function throwAway(record) {
+  record.thrownAway = true;
+  scene.remove(record.pivot);
+  for (const material of [record.edge, record.front, record.back]) { material.map?.dispose(); material.dispose(); }
+  if (!record.disc) return;
+  scene.remove(record.disc);
+  for (const material of record.disc.children[1].material) { material.map?.dispose(); material.dispose(); }
+}
+
+// ---------- the year ----------
+// Fill a box with `which.next`, once its old records have sunk out of sight. A record you have out stays:
+// it is used again if it's in the new list, and otherwise leaves once you put it down.
+function restock(which) {
+  const mine = records.filter(record => record.box === which), out = mine.filter(record => record.held > 0 || record.deck > 0);
+  const kept = new Set();
+  which.records = which.next.map((data, index) => {
+    const same = out.find(record => record.title === data.title && record.artist === data.artist);
+    if (!same) return buildRecord(data, index, which);
+    kept.add(same);
+    same.back.map?.dispose();
+    same.back.map = same.back.emissiveMap = null;  // new numbers: drawn again when it's next pulled out
+    same.back.needsUpdate = true;
+    return Object.assign(same, data, { index, gone: false, cover: data.cover ?? same.cover });
+  });
+  for (const record of mine) if (!kept.has(record)) { if (out.includes(record)) record.gone = true; else throwAway(record); }
+  which.next = null;
+  which.position = which.target = 0;
+  records = records.filter(record => record.box !== which || record.gone && !record.thrownAway).concat(which.records);
+  paintSign(which);
+  describe();
+}
+
+// Covers and links Spotify has only just given us, for records already in a box or about to be
+function fillIn(lists) {
+  for (const which of boxes) for (const data of lists[which.kind]) {
+    const waiting = which.next?.find(other => other.rank === data.rank);
+    if (waiting) { Object.assign(waiting, data); continue; }
+    const record = which.records.find(other => other.title === data.title && other.artist === data.artist);
+    if (!record) continue;
+    const fresh = data.cover && !record.cover;
+    Object.assign(record, { cover: data.cover ?? record.cover, link: data.link, uri: data.uri });
+    if (fresh) loadCover(record);
+  }
+  if (current()) describe();
+}
+
+let turnedTo = 0;  // goes up with every turn of the dial, so only the last one counts
+async function turnTo(wanted) {
+  const mine = ++turnedTo;
+  $('year').value = wanted;
+  paintDial(wanted);
+  await new Promise(resolve => setTimeout(resolve, 180));  // turning quickly: wait for where it stops
+  if (mine !== turnedTo) return;
+  const ask = async extra => {
+    const response = await fetch(`/room/crate.json?year=${wanted}${extra}`);
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    return response.json();
+  };
+  try {
+    const lists = await ask('&saved_only=true');
+    if (mine !== turnedTo) return;
+    year = wanted;
+    putBack();
+    for (const which of boxes) which.next = lists[which.kind].map(data => ({ ...data, year: wanted }));
+    if (!boxes.some(which => lists[which.kind].some(data => !data.cover || !data.uri))) return lists;
+    ask('').then(full => { if (mine === turnedTo) fillIn(full); }).catch(console.warn);  // plain covers until then
+    return lists;
+  } catch (error) {
+    if (mine !== turnedTo) return;
+    $('year').value = year;
+    paintDial(year);
+    if (!records.length) throw error;
+    notice("Couldn't load that year. Check the app is still running.");
+  }
+}
+const turnBy = by => {  // -1 is a year earlier, 1 a year later, with "All time" after the newest
+  const { options, selectedIndex } = $('year');
+  const next = options[selectedIndex - by];
+  if (next) turnTo(next.value);
+};
+
+// The dial on the bar: a little lit window over a brass knob
+const dial = new THREE.Group(), knob = new THREE.Group();
+let knobTurn = 0;
+const dialWindow = new THREE.MeshBasicMaterial();
+function buildDial() {
+  const wooden = new THREE.MeshLambertMaterial({ map: wood('#5a2f18', '#1f0d05') });
+  const brass = new THREE.MeshPhongMaterial({ color: 0xb98a45, specular: 0xffe0a0, shininess: 60 });
+  box(.84, 1.7, .5, 0, .85, 0, wooden, dial);
+  const lit = new THREE.Mesh(new THREE.PlaneGeometry(.7, .35), dialWindow);
+  lit.position.set(0, 1.44, .256);
+  const turned = new THREE.Mesh(new THREE.CylinderGeometry(.24, .26, .16, 32).rotateX(Math.PI / 2), brass);
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(.035, .16, .02), new THREE.MeshBasicMaterial({ color: 0x1a0c04 }));
+  mark.position.set(0, .13, .09);
+  knob.add(turned, mark);
+  knob.position.set(0, .93, .32);
+  dial.add(lit, knob);
+  scene.add(dial);
+  paintDial('all');
+}
+function paintDial(shows) {
+  const { options } = $('year');
+  knobTurn = (options.length > 1 ? [...options].findIndex(option => option.value === shows) : 0) / 14 * 4.6;
+  dialWindow.map?.dispose();
+  dialWindow.map = drawn(256, 128, (c, w, h) => {
+    c.fillStyle = '#2a0f04'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffb45a'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '700 84px ui-monospace, Menlo, monospace';
+    c.fillText(shows === 'all' ? 'ALL' : shows, w / 2, h / 2 + 4);
+  });
+  dialWindow.needsUpdate = true;
 }
 
 // ---------- discs ----------
@@ -399,8 +532,9 @@ const onDeck = () => records.find(record => record.deckWanted);
 const needleDown = () => onDeck()?.deck === 1 && arm.on === 1;
 
 function describe() {
+  if (!current()) return;
   const record = current(), hand = inHand(), playing = onDeck();
-  message(record.title, `${record.artist} · number ${record.rank} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
+  message(record.title, `${record.artist} · number ${record.rank}${record.year === 'all' ? '' : ` in ${record.year}`} · ${plays(record)}${record === playing ? ' · on the turntable' : ''}`);
   $('previous').disabled = record.index === 0;
   $('next').disabled = record.index === active.records.length - 1;
   for (const { kind } of boxes) $(kind).setAttribute('aria-pressed', kind === active.kind);
@@ -543,6 +677,7 @@ function place(record) {
   home.set(0, SLEEVE / 2 + lift, 0).applyQuaternion(homeTurn);
   home.y += .1; home.z += front - record.index * SPACING;
   home.multiplyScalar(scale).add(group.position);
+  home.y -= 4.4 * scale * (record.gone ? 1 : 1 - smooth(record.box.stock));  // sunk under the bar while restocking
 
   const { pivot, sleeve } = record;
   pivot.position.copy(home); pivot.quaternion.copy(homeTurn); pivot.scale.setScalar(scale);
@@ -620,6 +755,12 @@ function advance(dt) {
       if (record.deck === 1) { record.held = 0; record.heldWanted = false; }
     } else if (record.deck < 1 || arm.on === 0) record.deck = towards(record.deck, 0, 1.6);
   }
+  for (const which of boxes) {
+    if (which.next && which.stock === 0) { restock(which); busy = true; }
+    which.stock = towards(which.stock, which.next ? 0 : 1, .45);
+  }
+  const left = records.filter(record => record.gone && record.held === 0 && record.deck === 0);
+  if (left.length) { left.forEach(throwAway); records = records.filter(record => !record.thrownAway); }
   const seated = records.find(record => record.deckWanted && record.deck === 1);
   const before = arm.on;
   arm.on = towards(arm.on, seated && !player.ended ? 1 : 0, 1.1);
@@ -655,6 +796,7 @@ function resize() {
     deck.position.set(4.75, 0, 1.1);
     shown.position.set(4.6, .5, -1.5);  // its bottom edge
     stand.position.set(4.6, .25, -1.45);
+    dial.position.set(2.4, 0, -.9);
   } else {
     distance = Math.max(18.5, 4.9 / (2 * tan * camera.aspect) + 2);
     focus.set(0, -.1, 1);
@@ -663,6 +805,7 @@ function resize() {
     deck.position.set(0, 0, 4.3);
     shown.position.set(0, 1.5, WALL_Z + .75);
     stand.position.set(0, 1.25, WALL_Z + .5);
+    dial.position.set(40, 0, 0);  // no room for it: the year is still in the list below
   }
   shown.turn.setFromAxisAngle(X, -.1);
   scene.fog.near = distance + 4; scene.fog.far = distance + 20;     // never haze over the crate itself
@@ -705,6 +848,7 @@ function frame(now) {
   for (const record of records) if (moving || record.held > 0 || record.deck > 0) place(record);
   if (moving) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = records.length > 0; }
   dim.material.opacity = .62 * smooth(Math.max(0, ...records.map(record => record.held * (1 - clamp(record.deck * 3)))));
+  knob.rotation.z += (knobTurn - knob.rotation.z) * ease;
   dim.visible = dim.material.opacity > 0;
   if (!calm) for (const { glow, light, base, depth, seed } of flickering) {
     const t = now / 1000 + seed;
@@ -720,13 +864,14 @@ const ray = new THREE.Raycaster();
 // crate a record belongs to, { deck: true } the turntable and what is on it
 function pick(event) {
   ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2), camera);
-  const first = ray.intersectObjects([deck, ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
+  const first = ray.intersectObjects([deck, dial, ...boxes.map(({ group }) => group), ...records.map(record => record.sleeve),
                                       ...records.filter(record => record.disc?.visible).map(record => record.disc)], true)[0];
   if (!first) return {};
   const hit = first.object;
   let top = hit;
   while (top.parent && top.parent !== scene) top = top.parent;
   if (top === deck) return { deck: true };
+  if (top === dial) return { dial: first.point.x < dial.position.x ? -1 : 1 };
   if (top.userData.box) return { box: top.userData.box };
   const record = hit.userData.record ?? records.find(({ disc }) => disc === top);
   if (record.deckWanted) return { record, deck: true };
@@ -768,7 +913,8 @@ function listen() {
     if (moved) { if (!inHand()) goTo(Math.round(active.target)); return; }
     if (e.type === 'pointercancel') return;
     const clicked = pick(e), hand = inHand();
-    if (clicked.deck) playOrPause();
+    if (clicked.dial) turnBy(clicked.dial);
+    else if (clicked.deck) playOrPause();
     else if (hand && clicked.track >= 0) putOn(clicked.track);
     else if (hand) { if (clicked.record === hand) flip(); else pull(); }
     else if (clicked.box && clicked.box !== active) { use(clicked.box); if (clicked.record) goTo(clicked.record.index); }
@@ -801,6 +947,8 @@ function listen() {
     else if (e.key === 'End') goTo(active.records.length - 1);
     else if (e.key === 'b') use(active === albums ? songs : albums);
     else if (e.key === 'Escape') { if (inHand()) pull(); }
+    else if (e.key === '[') turnBy(-1);
+    else if (e.key === ']') turnBy(1);
     else if (e.key === 'f') flip();
     else if (e.key === 'p') playOrPause();
     else if (e.key === 't') takeOff();
@@ -809,6 +957,7 @@ function listen() {
     e.preventDefault();
   });
   for (const which of boxes) $(which.kind).onclick = () => use(which);
+  $('year').onchange = () => turnTo($('year').value);
   $('previous').onclick = () => step(-1);
   $('next').onclick = () => step(1);
   $('pull').onclick = pull;
@@ -823,20 +972,17 @@ function listen() {
 // ---------- start ----------
 buildBar();
 buildTurntable();
+buildDial();
 resize();
 addEventListener('resize', resize);
 renderer.setAnimationLoop(frame);
 connect();
 try {
-  const response = await fetch('/room/crate.json');
-  if (!response.ok) throw new Error(`status ${response.status}`);
-  const lists = await response.json();
-  for (const which of boxes) which.records = lists[which.kind].map((data, i) => buildRecord(data, i, which));
-  records = boxes.flatMap(which => which.records);
-  if (records.length) {
-    for (const which of boxes) { which.group.position.copy(which.goal); buildCrate(which); }
+  for (const which of boxes) { which.group.position.copy(which.goal); buildCrate(which); }
+  const lists = await turnTo('all');
+  if (lists.albums.length) {
+    $('year').replaceChildren(new Option('All time', 'all'), ...lists.years.map(each => new Option(each, each)));
     listen();
-    describe();
     $('boxes').hidden = $('controls').hidden = $('hint').hidden = false;
   } else {
     message('The crate is empty', 'Upload your Spotify export on the dashboard to fill it.');

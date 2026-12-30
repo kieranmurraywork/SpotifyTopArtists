@@ -63,6 +63,24 @@ def test_songs_box_matches_the_dashboard_and_plays_the_song(fake_history):
     assert records[0]["first_played"] == "1 May 2023"
 
 
+def test_a_year_has_its_own_counts_but_the_first_play_ever(fake_history):
+    records = room.box_records(fake_history, "albums", year="2024", look_up=no_spotify)
+    top = dashboard_stats.top_items(fake_history, "albums", "2024", 25)
+    assert [(r["title"], r["plays"]) for r in records] == [(item["title"], item["count"]) for item in top]
+    album_x = next(r for r in records if r["title"] == "Album X")
+    assert album_x["plays"] == 1 and album_x["first_played"] == "1 May 2023"
+
+
+def test_shelves_by_year(fake_history, monkeypatch):
+    asked = []
+    monkeypatch.setattr(room.missing_covers, "look_up", lambda kind, uris: asked.append(uris))
+    assert room.shelves(fake_history, "all", saved_only=True)["years"] == ["2024", "2023"]
+    assert asked == []  # saved_only never waits for Spotify
+    assert [r["title"] for r in room.shelves(fake_history, "2023")["songs"]] == ["Song A", "Song B"]
+    assert asked
+    assert room.shelves(fake_history, "1999") is None and room.shelves(fake_history, "20") is None
+
+
 def track(number):
     return {"uri": f"spotify:track:{number}", "name": f"Song {number}", "duration_ms": 1000 * number, "other": 1}
 
